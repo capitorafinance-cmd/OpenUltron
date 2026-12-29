@@ -6,8 +6,7 @@ Make your own copy of the phone app: with your name, icon and package ID, built 
 
 [Fork the repository](https://github.com/codeWithNitish01/OpenUltron/fork), or push a copy of it to a new one. Then open **Actions** there and press the green button that allows workflows.
 
-!!! warning "In a fork, switch the desktop release workflows off"
-    `autotag.yml` tags every push to `main` and starts the PyPI and desktop builds. You don't need them for the phone app, and they fail without the original project's secrets. In **Actions**, open **Auto-tag on main push**, then **⋯ > Disable workflow**.
+The PyPI and desktop releases (`autotag.yml`) and the website (`docs.yml`) run only in the original repository.
 
 ## 2. Add a signing secret (once)
 
@@ -24,6 +23,8 @@ Without the secret the build still works, but every build gets a key of its own:
     Set these secrets instead: `ULTRON_KEYSTORE_BASE64` (the file, from `base64 -w0 my.jks`), `ULTRON_KEYSTORE_PASSWORD`, `ULTRON_KEY_ALIAS`, and `ULTRON_KEY_PASSWORD` if the key has a password of its own.
 
 ## 3. Build and install
+
+Every push to `main` that changes the app builds an `.apk`. To choose the version or name, start it yourself:
 
 1. **Actions > Android APK > Run workflow**. Fill in what you want to change and press **Run workflow**.
 2. When it has a green tick, open the run. The file is at the bottom under **Artifacts**. It is a `.zip` with the `.apk` in it: open it in your phone's Files app.

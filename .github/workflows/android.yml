@@ -1,7 +1,7 @@
 name: Android APK
 
 # Builds an installable ARM64 .apk of the phone app. Actions > Android APK > Run workflow, also from a phone's
-# browser. The file is under Artifacts at the bottom of the finished run, and on the Releases page if you tick it.
+# browser. A push to main that changes the app builds it too. The file is under Artifacts at the bottom of the finished run, and on the Releases page if you tick it.
 # Your own name, id, icon and signing key: docs/development/rebranding.md.
 on:
   workflow_dispatch:
@@ -22,6 +22,13 @@ on:
         description: 'Also publish it under Releases (needs a signing secret)'
         type: boolean
         default: false
+  push:
+    branches: [main]
+    paths:
+      - 'android/**'
+      - 'frontend/**'
+      - 'scripts/android_signing_key.py'
+      - '.github/workflows/android.yml'
   pull_request:
     branches: [main]
     paths:
