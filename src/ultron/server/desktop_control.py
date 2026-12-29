@@ -24,6 +24,7 @@ from typing import Any, NamedTuple
 
 import psutil
 
+from ultron.security import app_guard, lockdown
 from ultron.server import screen_text
 
 TOOLS = [
@@ -303,8 +304,8 @@ def focus(hwnd: int) -> bool:
 
 
 def HALT() -> bool:
-    """Pilot sets this to its stop switch for a run: once true, no more real input."""
-    return False
+    """Once true, no more real input. Pilot adds its own stop switch for a run."""
+    return lockdown.active()
 
 
 def press(combo: str) -> None:
@@ -472,12 +473,27 @@ def _window(app: str) -> Any:
     import uiautomation as auto
 
     want = (app or "").lower().strip().removesuffix(".exe")
+    app_guard.check_name(want)
     if not want or want in {"active", "current", "this"}:
-        return auto.ControlFromHandle(_front())
+        return _allowed(auto.ControlFromHandle(_front()))
     if want in {"edge", "microsoft edge"}:
         want = _edge_or_stand_in()
     hwnd = _find_hwnd(want, _APPS.get(want, want))
-    return auto.ControlFromHandle(hwnd) if hwnd else None
+    return _allowed(auto.ControlFromHandle(hwnd)) if hwnd else None
+
+
+def _allowed(win: Any) -> Any:
+    """*win*, unless it is a bank, payment or password app (security/app_guard.py)."""
+    if win is None:
+        return None
+    exe = ""
+    try:
+        exe = psutil.Process(win.ProcessId).name()
+    except (psutil.Error, AttributeError, TypeError, ValueError):
+        pass  # the title alone still decides
+    name = win.Name if isinstance(win.Name, str) else ""
+    app_guard.check_name(name, exe.removesuffix(".exe"))
+    return win
 
 
 def _ours(hwnd: int) -> bool:

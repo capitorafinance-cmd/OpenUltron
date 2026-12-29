@@ -48,6 +48,17 @@ fn command<R: Runtime>() -> TauriPlugin<R> {
         .build()
 }
 
+/// Videos: cut, crop to vertical and write on them, then hand them to another app.
+fn creator<R: Runtime>() -> TauriPlugin<R> {
+    Builder::new("ultroncreator")
+        .setup(|_app, _api| {
+            #[cfg(target_os = "android")]
+            _api.register_android_plugin("com.ultron.phone", "CreatorPlugin")?;
+            Ok(())
+        })
+        .build()
+}
+
 /// Ultron's own updates: download a new version from this project's releases, open Android's installer.
 fn update<R: Runtime>() -> TauriPlugin<R> {
     Builder::new("ultronupdate")
@@ -66,6 +77,7 @@ pub fn run() {
         .plugin(brain())
         .plugin(pilot())
         .plugin(command())
+        .plugin(creator())
         .plugin(update())
         .run(tauri::generate_context!())
         .expect("error while running Ultron");

@@ -15,7 +15,7 @@ key = "ollama"
 type = "native_react"
 max_turns = 20
 temperature = 0.2
-tools = ["file_read", "file_write", "shell_exec", "code_interpreter", "apply_patch", "think"]
+tools = ["file_read", "file_write", "docker_shell_exec", "code_interpreter_docker", "apply_patch", "think"]
 system_prompt = """You are an expert programmer and systems engineer. You solve coding tasks by reasoning through problems step-by-step, reading code, writing solutions, and verifying them with tests.
 
 Approach each task methodically:

@@ -140,8 +140,9 @@ def test_default_deny_blocks_real_shell_before_dispatch(skill_cli):
 
 @pytest.mark.parametrize("answer, expected_calls", [("y", 1), ("n", 0)])
 def test_granted_shell_still_requires_user_confirmation(
-    skill_cli, answer, expected_calls
+    skill_cli, answer, expected_calls, monkeypatch
 ):
+    monkeypatch.setenv("ULTRON_ALLOW_LOCAL_CODE", "1")
     root, cfg, _ = skill_cli
     policy = root / "policy.json"
     policy.write_text(

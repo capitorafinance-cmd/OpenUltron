@@ -22,7 +22,7 @@ default_model = "qwen3.5:9b"
 default_agent = "simple"
 
 [tools]
-enabled = ["code_interpreter", "web_search", "file_read", "shell_exec", "digest_collect", "text_to_speech"]
+enabled = ["code_interpreter_docker", "web_search", "file_read", "docker_shell_exec", "digest_collect", "text_to_speech"]
 
 # ─── Morning Digest ─────────────────────────────────────────
 

@@ -6,6 +6,7 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { isTauri } from './api';
 import { withImage, type PhoneLink } from './phone';
+import { scrubMessages } from './scrub';
 import { clearVaultPcKeys, readVaultPcKeys, writeVaultPcKeys, type VaultPcKeys } from './vault';
 
 type Msg = { role: string; content: string };
@@ -120,8 +121,9 @@ export const cloudNames = (link: PhoneLink, pc: AiKeys = pcKeys()): string[] => 
 /** Everything that may answer, in the order to try it. Your own key wins over the PC's. Never a paid AI you didn't switch on. */
 export function routes(link: PhoneLink, pc: AiKeys, messages: Msg[], image: string | null, gemma: boolean, extra: object = {}, pilot = false): Route[] {
   const cloud: Route[] = [];
+  const safe = scrubMessages(messages); // before anything leaves the phone
   const add = (name: string, o: Other, more: object = {}) => {
-    const body: Record<string, unknown> = { ...extra, ...more, model: o.model, messages: withImage(messages, image) };
+    const body: Record<string, unknown> = { ...extra, ...more, model: o.model, messages: withImage(safe, image) };
     if (/^https:\/\/api\.(anthropic|openai)\.com\//.test(o.base)) {
       // Their new models refuse a temperature, and count silent thinking as length.
       delete body.temperature;

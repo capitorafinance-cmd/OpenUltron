@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional
 
 from ultron.channels._stubs import BaseChannel, ChannelStatus
 from ultron.core.events import EventBus, EventType
+from ultron.security import lockdown
 from ultron.server.session_store import SessionStore
 
 logger = logging.getLogger(__name__)
@@ -121,6 +122,8 @@ class ChannelBridge:
         metadata: Optional[Dict[str, Any]] = None,
         max_length: int = _DEFAULT_MAX_LENGTH,
     ) -> str:
+        if lockdown.active():  # no commands or agents for people who write in
+            return lockdown.SAID
         self._session_store.get_or_create(sender_id, channel_type)
 
         # Command routing

@@ -8,6 +8,7 @@ Agents are the agentic logic layer of Ultron. They determine how a query is proc
 |---------------------|-------------------|-----------------|------------|----------------------------------------------|
 | `SimpleAgent`       | `simple`          | No              | No         | Single-turn query-to-response                |
 | `OrchestratorAgent` | `orchestrator`    | Yes             | Yes        | Multi-turn tool-calling loop (function_calling + structured) |
+| `SwarmAgent` | `swarm` | Yes | Yes | Researcher, Architect and Reviewer in turn, each reading the one before |
 | `NativeReActAgent`  | `native_react`    | Yes             | Yes        | Thought-Action-Observation loop              |
 | `NativeOpenHandsAgent` | `native_openhands` | Yes          | Yes        | CodeAct-style code execution + tool calls    |
 | `RLMAgent`          | `rlm`             | Yes             | Yes        | Recursive LM with persistent REPL            |
@@ -201,6 +202,18 @@ The `OrchestratorAgent` is a multi-turn agent that implements a tool-calling loo
 
 !!! info "Tool-Calling Loop"
     The orchestrator follows the OpenAI function-calling convention. The engine must support returning `tool_calls` in its response for the loop to engage. If tools are provided but the engine does not return any tool calls, the agent behaves like a single-turn agent.
+
+---
+
+## SwarmAgent
+
+Three roles work on one question in turn, on the same engine: the Researcher looks it up with `web_search` when it has that tool, the Architect plans from what was found, and the Reviewer corrects the plan and writes the final version. It takes three model calls. Lockdown stops it between two roles.
+
+```bash
+ultron ask --agent swarm --tools web_search "Plan a YouTube channel about street food"
+```
+
+`result.metadata` holds `research`, `plan` and `looked_up` (false: the answer comes from the model's memory). By voice: "ask the team to plan ...", on the PC and in the phone app, which has the same three roles built in.
 
 ---
 

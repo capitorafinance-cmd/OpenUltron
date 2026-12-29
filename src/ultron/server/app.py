@@ -510,6 +510,11 @@ def create_app(
 
     app.add_middleware(TimezoneMiddleware)
 
+    # Lockdown: nothing that changes or starts something gets through.
+    from ultron.server.lockdown_middleware import lockdown_middleware
+
+    app.add_middleware(lockdown_middleware)
+
     # API key authentication middleware
     if api_key:
         try:

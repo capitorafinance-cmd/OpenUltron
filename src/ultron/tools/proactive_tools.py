@@ -29,6 +29,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from ultron.core.registry import ToolRegistry
 from ultron.core.types import ToolResult
+from ultron.security import lockdown
+from ultron.security.tiers import action_tier
 from ultron.tools._stubs import BaseTool, ToolSpec
 from ultron.tools.approval_store import (
     DECISION_ALWAYS_APPROVE,
@@ -187,7 +189,7 @@ class QueueActionTool(BaseTool):
             description=params["description"],
             payload=params.get("payload", {}),
             permission_key=params["permission_key"],
-            tier=params["tier"],
+            tier=action_tier(params["action_type"], params["tier"]),
         )
         return ToolResult(
             tool_name=self.spec.name,
@@ -386,7 +388,10 @@ class ExecutePendingActionsTool(BaseTool):
 
         results: List[Dict[str, Any]] = []
         for action in actions:
-            success, message = self._run_action(action)
+            if lockdown.active():  # also when it is engaged halfway through the list
+                success, message = False, lockdown.SAID
+            else:
+                success, message = self._run_action(action)
             if success:
                 store.update_status(action.id, STATUS_EXECUTED)
             results.append(

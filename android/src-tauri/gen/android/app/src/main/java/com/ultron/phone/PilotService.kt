@@ -101,10 +101,24 @@ class PilotService : AccessibilityService() {
     private fun hangUp() = calls.toList().forEach { c -> Thread { c.disconnect() }.start() }
 
     /** Does the request, off the main thread. Returns what to tell the user. */
-    fun fly(request: String, routes: List<PilotRoute>): String {
+    fun fly(request: String, routes: List<PilotRoute>, elsewhere: Boolean = false): String {
+        if (Lockdown.active(this)) return Lockdown.SAID
         if (!claim()) return "I'm already driving. Press STOP first."
-        val said = try { drive(request, routes.toMutableList()) } catch (e: Stopped) { e.message!! } catch (_: Exception) { "Pilot hit a problem, so I stopped." }
+        val said = try { if (elsewhere) away(); drive(PilotRules.redact(request), routes.toMutableList()) } catch (e: Stopped) { e.message!! } catch (_: Exception) { "Pilot hit a problem, so I stopped." }
         return finish(said)
+    }
+
+    /** A video was just handed to another app: wait until that one is in front, and you picked where it goes. */
+    private fun away() {
+        show("Waiting for the app to open", listOf("STOP"))
+        val t = SystemClock.uptimeMillis()
+        while (SystemClock.uptimeMillis() - t < 40_000) {
+            check()
+            val front = rootInActiveWindow?.packageName?.toString()
+            if (front != null && front != packageName && front != "android" && !front.contains("intentresolver") && front != "com.android.systemui") return settle()
+            SystemClock.sleep(300)
+        }
+        throw Stopped("No other app opened, so I stopped.")
     }
 
     /** One job at a time. */
@@ -155,6 +169,7 @@ class PilotService : AccessibilityService() {
 
     /** Watches you do [name] once. The steps (none if it didn't work out), and what to tell you. */
     fun learn(name: String): Pair<List<Act>, String> {
+        if (Lockdown.active(this)) return emptyList<Act>() to Lockdown.SAID
         if (!claim()) return emptyList<Act>() to "I'm already driving. Press STOP first."
         taught.clear()
         val ready = CountDownLatch(1)
@@ -458,6 +473,7 @@ class PilotService : AccessibilityService() {
 
     /** Does the steps of [name] again. Stops at the first thing that isn't where it was: it never guesses. */
     fun replay(name: String, steps: List<Act>): String {
+        if (Lockdown.active(this)) return Lockdown.SAID
         if (!claim()) return "I'm already driving. Press STOP first."
         var at = 0
         val said = try {
@@ -600,6 +616,7 @@ class PilotService : AccessibilityService() {
 
     private fun check() {
         if (stopped.isNotEmpty()) throw Stopped(stopped)
+        if (Lockdown.active(this)) throw Stopped(Lockdown.SAID)
         if (!getSystemService(PowerManager::class.java).isInteractive || getSystemService(KeyguardManager::class.java).isKeyguardLocked)
             throw Stopped("The phone locked, so I stopped.")
     }
@@ -635,6 +652,7 @@ class PilotService : AccessibilityService() {
     private fun walk(n: AccessibilityNodeInfo, pkg: String, items: MutableList<Item>, out: StringBuilder, seen: MutableSet<String>, row: MutableList<String>? = null) {
         if (!n.isVisibleToUser || items.size >= 120) return
         val own = own(n)
+        if (PilotRules.onBlockedSite(codeName(n), n.text?.toString() ?: "")) throw Stopped("I stay out of money and password websites. Please do that part yourself.")
         if (own.isNotEmpty()) row?.add(own)
         val use = n.isClickable || n.isEditable || n.isCheckable
         var at: Item? = null
@@ -793,7 +811,7 @@ class PilotService : AccessibilityService() {
         val label = own(n).ifEmpty { inside(n) } // as it reads now, not as it did before
         val drafted = screen.items.any { it.node.isEditable && it.node.refresh() && !it.node.isShowingHintText && !it.node.text.isNullOrBlank() && !PilotRules.enterIsSafe(it.label, codeName(it.node)) }
         if (!n.isEditable && PilotRules.risky(label, codeName(n), drafted)) {
-            if (!yes("Tap \"${label.ifEmpty { "a button with no name" }}\" in ${appName(item.pkg)}?${if (item.near.isEmpty()) "" else " It's next to \"${item.near.replace("\n", ", ")}\"."}")) throw Stopped("Okay, I didn't do it.")
+            if (!yes("Tap \"${label.ifEmpty { "a button with no name" }}\" in ${appName(item.pkg)}?${if (item.near.isEmpty()) "" else " It's next to \"${item.near.replace("\n", ", ")}\"."}${PilotRules.audience(label, codeName(n), screen.text)}")) throw Stopped("Okay, I didn't do it.")
             // A list reuses its rows: after your Yes, this must still be the one I asked about.
             if (item.near.isNotEmpty() && readOnce().items.none { it.node == n && it.near == item.near }) throw Stopped("The screen changed while I asked, so I didn't tap.")
         }
@@ -861,6 +879,7 @@ class PilotService : AccessibilityService() {
 
     private fun open(name: String, front: String): String {
         val site = Regex("""^(https?://)?([\w-]+(\.[\w-]+)+(/\S*)?)$""").find(name.trim())
+        if (site != null && PilotRules.blockedSite(site.groupValues[2])) throw Stopped("I stay out of money and password websites. Please open it yourself.")
         val intent = if (site != null) Intent(Intent.ACTION_VIEW, Uri.parse("https://" + site.groupValues[2])) else {
             val apps = apps()
             val want = name.trim().lowercase()
@@ -934,7 +953,7 @@ class PilotService : AccessibilityService() {
     private fun yes(question: String): Boolean {
         show(question, listOf("No", "Yes"))
         val ok = answers.poll(30, TimeUnit.SECONDS) == true
-        check()
+        check() // STOP or lockdown while it asked: a Yes no longer counts
         return ok
     }
 
@@ -966,7 +985,7 @@ class PilotService : AccessibilityService() {
             this.text = "Ultron: $text"
             setTextColor(Color.WHITE)
             textSize = 14f
-            maxLines = 4
+            maxLines = 7 // a question must never be cut off before who will see it
             if (many) setPadding(0, px(6), px(8), px(6))
             var from = 0f
             // It can cover an app's own buttons: drag it up or down by its words.

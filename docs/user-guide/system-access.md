@@ -6,7 +6,11 @@ limits are.
 !!! warning
     `shell_exec` runs arbitrary commands as your user. There is no command
     allowlist, no denylist, and no sandbox unless you turn one on. An agent
-    holding this tool can do anything you can do from a terminal.
+    holding this tool can do anything you can do from a terminal. So it is off:
+    `shell_exec`, `code_interpreter`, `repl` and the RLM agent's REPL refuse to run
+    until you set `allow_local_code = true` under `[security]`. Use
+    `docker_shell_exec` and `code_interpreter_docker` instead; they run in a
+    container and need no opt-in.
 
 ---
 
@@ -38,7 +42,7 @@ default_model = "qwen3.5:9b"
 default_agent = "orchestrator"
 
 [tools]
-enabled = ["shell_exec", "file_read", "file_write", "think"]
+enabled = ["docker_shell_exec", "file_read", "file_write", "think"]
 ```
 
 There's a fuller version at
@@ -94,16 +98,25 @@ against fat fingers, not as a security boundary.
 
 ## Confirmation behaviour
 
-`shell_exec`, `git_commit` and `agent_kill` are marked `requires_confirmation`.
-What that translates to depends entirely on how you launched the agent:
+Every tool call has a tier, decided in code (`security/tiers.py`), never by the
+model:
+
+| Tier | What | Needs |
+|------|------|-------|
+| Green | Reads, searches, calculations | Nothing |
+| Yellow | Changes on this PC: `file_write`, `apply_patch`, browser clicks and typing, tools of outside MCP servers | A yes |
+| Red | Sends, deletes, commits, runs code or a shell, `http_request` that isn't a read | A yes for that exact call, every time |
+
+Where the question appears depends on how you launched the agent:
 
 | Entry point | Behaviour |
 |-------------|-----------|
-| `ultron chat` | Prompts before each call. |
-| `ultron ask` | Auto-approves. |
-| `ultron agent ask` | Auto-approves. Pass `--no-yes` if you want prompts. |
-| HTTP server, desktop app | Auto-approves. Tools you added to an agent's toolkit count as pre-approved. |
+| `ultron chat` | Asks before each yellow or red call. |
+| `ultron ask`, `ultron agents ask` | Asks at the terminal. With no terminal (a pipe, cron) the answer is no. `ultron agents ask --yes` skips the question. |
+| HTTP server, desktop app | Asks in the HUD's bell and waits two minutes. No answer is a no. |
 | Embedded via `SystemBuilder` | No callback is wired, so these tools fail closed. |
+
+[Lockdown](lockdown.md) refuses all of them, an approved one included.
 
 That last row catches people out. If `shell_exec` returns "requires
 confirmation but no confirmation callback is available", you're constructing the
@@ -112,7 +125,7 @@ agent yourself and need to pass a `confirm_callback`.
 !!! note "`enforce_tool_confirmation` doesn't do anything"
     The config loader accepts `security.enforce_tool_confirmation`, but nothing
     on the tool execution path reads it. Setting it won't change confirmation
-    behaviour anywhere. Use the table above instead.
+    behaviour anywhere. The tiers above always apply.
 
 ---
 

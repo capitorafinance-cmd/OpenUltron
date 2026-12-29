@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from typing import Any, Sequence
 
 import httpx
@@ -385,7 +386,16 @@ async def stream_cloud(
     temperature: float = 0.7,
     max_tokens: int = 1024,
 ) -> AsyncIterator[str]:
-    """Stream tokens from a cloud provider for the given model."""
+    """Stream tokens from a cloud provider for the given model.
+
+    Keys, cards, codes, PAN, UPI IDs and Aadhaar numbers are hidden first: this is
+    the last step before the text leaves the PC.
+    """
+    from ultron.server.ultron_safety import redact
+
+    messages = [
+        replace(m, content=redact(m.content)) if m.content else m for m in messages
+    ]
     provider = get_provider(model)
 
     if provider == "openai":

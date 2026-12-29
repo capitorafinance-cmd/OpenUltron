@@ -198,11 +198,14 @@ nav:
       - Evaluations: user-guide/evaluations.md
       - Benchmarks: user-guide/benchmarks.md
       - System Access: user-guide/system-access.md
+      - Lockdown: user-guide/lockdown.md
+      - Videos, Shortcuts and the Team: user-guide/workshop.md
       - Security: user-guide/security.md
       - Data Boundary Scan: user-guide/data-boundary-scan.md
       - Troubleshooting: user-guide/troubleshooting.md
       - LLM-guided spec search: user-guide/llm-guided-spec-search.md
   - Roadmap: development/roadmap.md
   - Development:
+      - Build Your Own Android App: development/rebranding.md
       - Mining: development/mining.md
       - Pearl Model Enablement: development/pearl-model-enablement.md

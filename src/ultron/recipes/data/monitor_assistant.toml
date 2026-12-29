@@ -14,7 +14,7 @@ type = "monitor"
 max_turns = 25
 temperature = 0.3
 tools = [
-    "think", "file_read", "shell_exec", "code_interpreter",
+    "think", "file_read", "docker_shell_exec", "code_interpreter_docker",
     "memory_store", "memory_search", "memory_index",
     "kg_add_entity", "kg_add_relation", "kg_query", "kg_neighbors",
     "database_query", "http_request", "web_search",

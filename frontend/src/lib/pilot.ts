@@ -2,6 +2,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { errorText, pcKeys, routes } from './brain';
 import type { PhoneLink } from './phone';
+import { scrub } from './scrub';
 
 /** old: Android 10 or earlier. off: not allowed yet in Android's Accessibility settings. */
 export const pilotState = (): Promise<'old' | 'off' | 'ready'> =>
@@ -29,13 +30,14 @@ export const pilotRoutes = (link: PhoneLink, pc = pcKeys()) =>
   );
 
 /** Does the request; resolves to what Ultron says at the end. */
-export async function fly(request: string, link: PhoneLink, signal: AbortSignal): Promise<string> {
+/** elsewhere: something was just shared, so Pilot waits for the app that takes it and goes on from there. */
+export async function fly(request: string, link: PhoneLink, signal: AbortSignal, elsewhere = false): Promise<string> {
   const ways = pilotRoutes(link);
   if (!ways.length) return 'Pilot needs an AI key. Add a free one in Settings.';
   const halt = () => void invoke('plugin:ultronpilot|halt').catch(() => undefined);
   signal.addEventListener('abort', halt);
   try {
-    return (await invoke<{ said: string }>('plugin:ultronpilot|fly', { request, routes: ways })).said;
+    return (await invoke<{ said: string }>('plugin:ultronpilot|fly', { request: scrub(request), routes: ways, elsewhere })).said;
   } catch (e) {
     return errorText(e) === 'off' ? 'Pilot is switched off in Android’s Accessibility settings.' : 'Pilot couldn’t start. Check your AI key in Settings.';
   } finally {

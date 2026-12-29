@@ -40,6 +40,7 @@ from ultron.first_run import (
     ollama_host,
     ollama_models,
 )
+from ultron.security import lockdown
 from ultron.server.cloud_router import _int_env
 from ultron.server.ultron_safety import log_action, recent_actions, redact
 
@@ -758,6 +759,7 @@ def _modules() -> tuple[Any, ...]:
     from ultron.server import (
         assistant_tools,
         browser_control,
+        creator_tools,
         pc_control,
         self_dev,
         sentinel_mode,
@@ -767,6 +769,7 @@ def _modules() -> tuple[Any, ...]:
         pc_control,
         browser_control,
         assistant_tools,
+        creator_tools,
         sentinel_mode,
         self_dev,
     ]
@@ -1000,11 +1003,35 @@ def _local_stream(messages: list[dict[str, Any]]):
     return {"role": "assistant", "content": content}
 
 
+def scrubbed(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The conversation as it may leave this PC: keys, cards, codes, PAN, UPI IDs and
+    Aadhaar numbers hidden, whoever wrote them. Tool results already are; what the
+    user says and types is caught here."""
+
+    def clean(content: Any) -> Any:
+        if isinstance(content, str):
+            return redact(content)
+        if isinstance(content, list):
+            return [
+                {**part, "text": redact(part["text"])}
+                if isinstance(part, dict) and isinstance(part.get("text"), str)
+                else part
+                for part in content
+            ]
+        return content
+
+    return [
+        {**m, "content": clean(m["content"])} if m.get("content") else m
+        for m in messages
+    ]
+
+
 def _chat(
     messages: list[dict[str, Any]], tools: bool, ask: str = CLOUD_MODEL
 ) -> dict[str, Any]:
     """One non-streamed completion: cloud combo first, local model as backup."""
     global _OMNIROUTE_DOWN_UNTIL
+    messages = scrubbed(messages)
     url, headers, model = _endpoint(ask)
     if _skip_dead_omniroute(url, headers):
         _say_route("local", "cloud refused a moment ago; not asking it again yet")
@@ -1161,6 +1188,7 @@ def _chat_stream(  # -> Generator[str, None, dict]
     answers: silence is worse than a backup model. `spare`: `model` is already the
     provider's lighter one (SPARE_MODELS)."""
     global _OMNIROUTE_DOWN_UNTIL
+    messages = scrubbed(messages)
     url, headers, model_id = _endpoint(model)
     if _skip_dead_omniroute(url, headers):
         _say_route("local", "cloud refused a moment ago; not asking it again yet")
@@ -1329,7 +1357,9 @@ def _chat_stream(  # -> Generator[str, None, dict]
 
 def _run_tool(conv: str, name: str, args: dict[str, Any], said: str = "") -> str:
     """Run a tool; the result is redacted (secrets, OTPs, cards) before the cloud sees it, and logged."""
-    if name in _tools_off():
+    if lockdown.active():
+        result = lockdown.SAID
+    elif name in _tools_off():
         result = _switched_off(name)
     else:
         result = _run_tool_raw(conv, name, args, said)
@@ -1533,6 +1563,8 @@ def _announce(d: dict[str, Any]) -> str:
 
 def _approved(conv: str, draft: dict[str, Any], last: str) -> str | None:
     """Handle a pending draft/action. Returns the reply, or None to continue normally."""
+    if lockdown.active():
+        return lockdown.SAID
     tool = draft.get("tool", "draft_email" if draft.get("kind") != "pc" else "")
     approves = _YES.match(last) or (
         draft.get("kind") == "pc" and _restates(last, draft.get("say", ""))
@@ -1972,6 +2004,44 @@ _INSTANT: list[tuple[re.Pattern[str], Any]] = [
 ]
 
 
+# "Lockdown", "emergency stop", "sab band karo": the whole sentence, so talking about a
+# lockdown doesn't start one. Plain "stop" only ends the current answer.
+_LOCK_WORDS = re.compile(
+    r"(?:(?:hey |ok(?:ay)? )?ultron[\s,.!]*)?(?:please\s+)?"
+    r"(?:(?:engage|activate|start|go into|enter|initiate)\s+)?(?:the\s+|full\s+)?"
+    r"(?:lock ?down(?:\s+(?:mode|now|on|karo|kar do|protocol))*|"
+    r"emergency (?:stop|lock ?down|halt)|kill ?switch|stop everything|"
+    r"sab ?(?:kuch |kuchh )?(?:band|rok|roko|stop) (?:karo|kar do|do)|sab roko|"
+    r"सब ?(?:कुछ )?(?:बंद|रोक|स्टॉप) ?(?:करो|कर दो|दो)|सब रोको|लॉकडाउन)"
+    r"(?:\s+(?:now|abhi|please))*[\s.!।]*",
+    re.I,
+)
+_UNLOCK_WORDS = re.compile(
+    r"\b(?:release|lift|end|disable|deactivate|turn off|switch off|exit|hatao|hata do|"
+    r"khatam karo)\b.*\block ?down\b|\block ?down\b.*\b(?:off|hatao|hata do|khatam|"
+    r"over|release)\b|\bunlock (?:yourself|ultron)\b",
+    re.I,
+)
+_LOCKED_NOTE = (
+    " LOCKDOWN IS ON: every tool is refused, so call none. You can only talk. If the "
+    "user wants something done, say Lockdown is on and they can release it on the PC."
+)
+
+
+def _drop_drafts() -> None:
+    _DRAFTS.clear()
+
+
+def _stop_self_dev() -> None:
+    from ultron.server import self_dev
+
+    self_dev.stop()
+
+
+lockdown.on_engage(_drop_drafts)
+lockdown.on_engage(_stop_self_dev)
+
+
 def _instant(conv: str, said: str) -> str | None:
     text = _FILLER.sub("", said.strip())
     for pat, act in _INSTANT:
@@ -2277,6 +2347,17 @@ def reply_events(conv: str, messages: list[dict[str, Any]]):
     if conv == "desktop" and hud_listening():  # two mics, one answer
         logger.info("Ignored the desktop mic: the HUD page is listening: %s", last[:80])
         return
+    if _LOCK_WORDS.fullmatch(last.strip()):
+        lockdown.engage("your words")
+        yield (
+            "Lockdown. Everything is stopped and nothing is waiting for a yes. "
+            "Release it on this PC when you're ready."
+        )
+        return
+    if _UNLOCK_WORDS.search(last) and lockdown.active():
+        # Words can come from a video, a page or a prompt; a click at the PC can't.
+        yield "I can't lift the lockdown myself. Press Release in the red bar on this PC."
+        return
     draft = _DRAFTS.pop(conv, None)
     if draft and time.time() - draft.get("ts", time.time()) > PENDING_SECONDS:
         draft = None
@@ -2286,7 +2367,8 @@ def reply_events(conv: str, messages: list[dict[str, Any]]):
             yield done
             return
 
-    quick = _instant(conv, last)
+    locked = lockdown.active()  # talking still works; acting doesn't
+    quick = None if locked else _instant(conv, last)
     if quick is not None:
         yield quick
         return
@@ -2296,7 +2378,8 @@ def reply_events(conv: str, messages: list[dict[str, Any]]):
     # A question while Pilot is on ("what am I holding?") is the brain's: Pilot would
     # refuse it with "I'm already driving" and never answer it (issue #250).
     if (
-        pilot_mode.active()
+        not locked
+        and pilot_mode.active()
         and desktop_control_enabled()
         and pilot_mode.is_a_request(last) is not False
     ):
@@ -2318,7 +2401,8 @@ def reply_events(conv: str, messages: list[dict[str, Any]]):
     guard = {
         "role": "system",
         "content": f"{_guard_prompt()}{memory}{_self_awareness()}{_recent_steps()} Current local time: {datetime.now():%A %d %B %Y, %I:%M %p}."
-        + (_ADHD_STYLE if _adhd_on() else ""),
+        + (_ADHD_STYLE if _adhd_on() else "")
+        + (_LOCKED_NOTE if locked else ""),
     }
     said_before = [
         m["content"]
@@ -2351,7 +2435,7 @@ def reply_events(conv: str, messages: list[dict[str, Any]]):
     own_browser = bool(_ULTRON_BROWSER.search(" ".join([*said_before[-4:], last])))
     yield {"type": "effort", "level": "easy", "round": 0}
     try:
-        live = _prefetch(conv, last, " ".join(said_before[-3:]))
+        live = None if locked else _prefetch(conv, last, " ".join(said_before[-3:]))
     except Exception:  # live data is a bonus; never block the answer
         logger.exception("ultron prefetch failed")
         live = None
@@ -2650,6 +2734,31 @@ def _check(request: Request, json_body: bool = False) -> None:
         "application/json"
     ):
         raise HTTPException(status_code=415, detail="JSON required")
+
+
+@ultron_router.get("/v1/ultron/lockdown")
+def ultron_lockdown(request: Request) -> dict[str, Any]:
+    _check(request)
+    return lockdown.state()
+
+
+@ultron_router.post("/v1/ultron/lockdown")
+def ultron_lockdown_on(request: Request) -> dict[str, Any]:
+    """Stop everything. The paired phone may do this too: stopping is always safe."""
+    from ultron import phone_link
+
+    _check(request)
+    return lockdown.engage(
+        "this PC" if phone_link.is_local(request.headers) else "phone"
+    )
+
+
+@ultron_router.delete("/v1/ultron/lockdown")
+def ultron_lockdown_off(request: Request) -> dict[str, Any]:
+    """Only from this PC, by the button in the HUD (or `ultron lockdown off`)."""
+    _check(request)
+    _local_only(request)
+    return lockdown.release("this PC")
 
 
 @ultron_router.get("/v1/ultron/apps")

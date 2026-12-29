@@ -67,6 +67,13 @@ it('looks by itself every six hours, and asks again a day after "Later"', () => 
   expect(mayAsk('1.0.5')).toBe(true);
 });
 
+it('looks at the releases of the repository it was built from', async () => {
+  const asked: string[] = [];
+  vi.stubGlobal('fetch', async (url: string) => (asked.push(url), { ok: false, status: 404 }));
+  expect(await findUpdate({ ...phone, ready: '', repo: 'asha/ultron' })).toBeNull(); // private: nothing to offer
+  expect(asked).toEqual(['https://api.github.com/repos/asha/ultron/releases?per_page=30']);
+});
+
 it('a failed look is not remembered as done', async () => {
   vi.stubGlobal('fetch', async () => ({ ok: false, status: 403 }));
   await expect(findUpdate({ ...phone, ready: '' })).rejects.toThrow('403');

@@ -54,6 +54,11 @@ function remindAt(what: string, clock: string, tomorrow: boolean, now: Date): Co
 const torch = (how: string): Command => ({ action: 'torch', number: /on|enable/i.test(how) ? 1 : 0 });
 const LIGHT = String.raw`(?:the |my )?(?:flash ?light|torch(?: ?light)?)`;
 
+const DOIT = String.raw`(?: (?:karo|kar do|kardo|kar|do|de|dijiye|dena|hai|na|करो|कर दो|दो|दीजिए))*`;
+const LIGHT_HI = String.raw`(?:(?:phone (?:ki|ka) )?(?:flash ?light|torch(?: ?light)?|टॉर्च|फ्लैशलाइट))`;
+const SONG_HI = String.raw`(?:gaa?n[ae]|music|song|गान[ाे]|म्यूजिक|म्यूज़िक)`;
+const HI_NUMBERS: Record<string, number> = { ek: 1, do: 2, teen: 3, paanch: 5, das: 10, pandrah: 15, bees: 20, tees: 30, एक: 1, दो: 2, तीन: 3, पांच: 5, पाँच: 5, दस: 10, पंद्रह: 15, बीस: 20, तीस: 30 };
+
 /** Android settings pages, by what people call them. CommandPlugin.kt has the same names. */
 const PAGES: Record<string, string> = {
   '': 'main', phone: 'main', wifi: 'wifi', 'wi-fi': 'wifi', bluetooth: 'bluetooth', display: 'display', screen: 'display', sound: 'sound',
@@ -97,7 +102,30 @@ const RULES: Rule[] = [
     const on = what.match(/^(.{2,}) (?:on|in|with) (youtube|spotify)$/i);
     return what.split(/\s+/).length > 10 ? null : { action: 'playthis', text: on ? on[1] : what };
   }],
+  // The same in Hinglish and Hindi, as people say it.
+  [`${LIGHT_HI} (?:ko )?(jala\\w*|on|chalu|chaalu|jla\\w*|band|bujha\\w*|off|जला\\S*|चालू|ऑन|बंद|बुझा\\S*|ऑफ)${DOIT}`, (m) => ({ action: 'torch', number: /band|bujha|off|बंद|बुझा|ऑफ/iu.test(m[1]) ? 0 : 1 })],
+  [`(?:volume|awaa?z|sound|वॉल्यूम|आवाज़?) (?:ko )?(?:thod[ai] |थोड़[ाी] )?(badha\\w*|tez|zyada|up|kam|dheem[ai]|down|बढ़ा\\S*|तेज़?|ज़्यादा|कम|धीमी?)${DOIT}`, (m) => ({ action: /kam|dheem|down|कम|धीम/iu.test(m[1]) ? 'quieter' : 'louder' })],
+  [`(?:volume|awaa?z|वॉल्यूम|आवाज़?) (\\d{1,3})\\s*(?:%|percent|प्रतिशत)?${DOIT}`, (m) => (Number(m[1]) <= 100 ? { action: 'volume', number: Number(m[1]) } : null)],
+  [`(?:phone |mobile )?(?:mute|silent|म्यूट|साइलेंट)${DOIT}|(?:awaa?z|आवाज़?) (?:band|बंद)${DOIT}`, () => ({ action: 'volume', number: 0 })],
+  [`${SONG_HI} (?:ko )?(?:rok\\w*|band|pause|stop|रोक\\S*|बंद)${DOIT}`, () => ({ action: 'pause' })],
+  [`${SONG_HI} (?:chala\\w*|chalu|baja\\w*|play|shuru|चला\\S*|चालू|बजा\\S*|शुरू)${DOIT}`, () => ({ action: 'play' })],
+  [`(?:agla|next|अगला) ${SONG_HI}(?: (?:chala\\w*|baja\\w*|lagao|laga|play|चला\\S*|बजा\\S*|लगाओ))?${DOIT}`, () => ({ action: 'next' })],
+  [`(?:pichh?la|previous|पिछला) ${SONG_HI}(?: (?:chala\\w*|baja\\w*|lagao|laga|play|चला\\S*|बजा\\S*|लगाओ))?${DOIT}`, () => ({ action: 'previous' })],
+  ['(?:phone (?:ki|me|mein) |meri )?battery (?:kitni|kitna)(?: (?:hai|bachi|bacha)){0,2}|(?:फोन की )?बैटरी (?:कितनी|कितना)(?: (?:है|बची))*', () => ({ action: 'battery' })],
+  [`(?:(\\d{1,3}|ek|do|teen|paanch|das|pandrah|bees|tees|एक|दो|तीन|पांच|पाँच|दस|पंद्रह|बीस|तीस) (second|sekand|minute|minat|ghant[ae]|hour|सेकंड|मिनट|घंट[ाे]) (?:ka|का) (?:timer|टाइमर))(?: (?:laga\\w*|set|start|shuru|लगा\\S*|सेट|शुरू))?${DOIT}`, (m) => {
+    const s = (HI_NUMBERS[m[1].toLowerCase()] ?? Number(m[1])) * (/^s|^से/iu.test(m[2]) ? 1 : /^m|^मि/iu.test(m[2]) ? 60 : 3600);
+    return s >= 1 && s <= 86400 ? { action: 'timer', number: s } : null;
+  }],
+  [`(?:(kal|कल) )?(?:(subah|savere|dopahar|shaam|sham|raat|सुबह|सवेरे|दोपहर|शाम|रात) )?(?:ko |को |ke |के )?(\\d{1,2})(?:[: .](\\d{2}))? (?:baje|bje|बजे) (?:ka |ke liye |का |के लिए )?(?:alarm(?: (?:laga\\w*|set|लगा\\S*))?|(?:mujhe )?(?:jaga|utha)\\w*|अलार्म(?: (?:लगा\\S*|सेट))?|(?:मुझे )?(?:जगा|उठा)\\S*)${DOIT}`, (m, now) => {
+    const wakes = /jaga|utha|जगा|उठा/iu.test(m[0]);
+    const half = /^(?:subah|savere|सुबह|सवेरे)$/iu.test(m[2] ?? '') ? 'am' : m[2] ? (/raat|रात/iu.test(m[2]) && Number(m[3]) < 5 ? 'am' : Number(m[3]) === 12 && /raat|रात/iu.test(m[2]) ? 'am' : 'pm') : '';
+    if (half && (Number(m[3]) < 1 || Number(m[3]) > 12)) return null;
+    return alarm(nextClock(`${m[3]}:${m[4] ?? '00'}${half ? ` ${half}` : ''}`, now, wakes), wakes ? 'Wake up' : '');
+  }],
+  ['(?:(wifi|wi-fi|bluetooth|display|sound|battery|storage|apps?|location|notifications?|phone) (?:ki |की )?)?(?:settings?|सेटिंग्?स?) (?:khol\\w*|dikha\\w*|open|खोल\\S*|दिखा\\S*)(?: (?:karo|kar do|do|दो))?', (m) => ({ action: 'settings', text: PAGES[(m[1] ?? '').toLowerCase()] ?? 'main' })],
+  [`(?:mujhe )?(?!(?:koi|ek|kuch|video|studio)\\b)(?!.* (?:aur|and|phir|और|फिर) )([\\p{L}\\p{M}\\p{N} .'&+-]{2,60}?) (?:gaana|gana|song|गाना)(?: (?:sunao|chala\\w*|baja\\w*|laga\\w*|सुनाओ|चला\\S*|बजा\\S*|लगा\\S*))${DOIT}`, (m) => (/^(?:agla|pichh?la|next|previous|mera|meri|ye|yeh|अगला|पिछला)$/iu.test(m[1].trim()) ? null : { action: 'playthis', text: m[1].trim() })],
   // Last, and only when the phone really has such an app: "open the door" goes to the AI.
+  [`(?:mera |meri |zara )?${NAME}(?: ko)? (?:khol\\w*(?: (?:do|dijiye|na))?|open (?:karo|kar do|kardo|kijiye)|chalu karo|खोल\\S*(?: (?:दो|दीजिए))?|ओपन (?:करो|कर दो))`, (m) => ({ action: 'open', text: m[1].trim() })],
   [`(?:open|launch|start) (?:the |my )?${NAME}`, (m) => ({ action: 'open', text: m[1].trim() })],
 ];
 
@@ -109,7 +137,7 @@ const ON_PHONE = /\s+(on|in) (my |the |this )?(phone|mobile)$/i;
 export function parseCommand(said: string, linked = false, now = new Date()): Command | null {
   const words = said.trim().replace(FILLER, '');
   if (linked && !ON_PHONE.test(words)) return null;
-  const text = words.replace(ON_PHONE, '').trim();
+  const text = words.replace(ON_PHONE, '').replace(/[०-९]/g, (d) => String(d.charCodeAt(0) - 0x966)).trim();
   for (const [pattern, act] of RULES) {
     const m = text.match(new RegExp(`^(?:${pattern})$`, 'iu'));
     const command = m && act(m, now);

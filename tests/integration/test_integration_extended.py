@@ -174,7 +174,8 @@ class TestReActPipeline:
 class TestOpenHandsPipeline:
     """End-to-end: OpenHands agent with code execution."""
 
-    def test_openhands_code_execution_e2e(self):
+    def test_openhands_code_execution_e2e(self, monkeypatch):
+        monkeypatch.setenv("ULTRON_ALLOW_LOCAL_CODE", "1")
         _register_all()
         from ultron.agents.native_openhands import NativeOpenHandsAgent
         from ultron.tools.code_interpreter import (
@@ -196,6 +197,8 @@ class TestOpenHandsPipeline:
             engine,
             "test-model",
             tools=[CodeInterpreterTool()],
+            interactive=True,
+            confirm_callback=lambda _prompt: True,
         )
         result = agent.run("What is 2+2?")
 

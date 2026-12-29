@@ -242,8 +242,9 @@ class TestNativeOpenHandsAgent:
         assert EventType.AGENT_TURN_START in event_types
         assert EventType.AGENT_TURN_END in event_types
 
-    def test_event_bus_tool_events(self):
+    def test_event_bus_tool_events(self, monkeypatch):
         """Tool execution should trigger TOOL_CALL_START/END events."""
+        monkeypatch.setenv("ULTRON_ALLOW_LOCAL_CODE", "1")
         bus = EventBus(record_history=True)
         engine = MagicMock()
         engine.engine_id = "mock"
@@ -256,6 +257,8 @@ class TestNativeOpenHandsAgent:
             "test-model",
             tools=[_CodeInterpreterStub()],
             bus=bus,
+            interactive=True,
+            confirm_callback=lambda _prompt: True,
         )
         agent.run("Run code")
         event_types = [e.event_type for e in bus.history]

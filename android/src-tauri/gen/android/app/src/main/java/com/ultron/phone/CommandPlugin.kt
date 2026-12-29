@@ -21,6 +21,7 @@ import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
+import app.tauri.plugin.JSArray
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 import java.io.IOException
@@ -58,6 +59,7 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
     @Command
     fun run(invoke: Invoke) {
         val a = invoke.parseArgs(CommandArgs::class.java)
+        if (Lockdown.active(activity) && a.action !in HARMLESS) return invoke.resolve(JSObject().apply { put("said", Lockdown.SAID) })
         val said = try { act(a) } catch (_: ActivityNotFoundException) { if (a.action in CLOCK) "Your clock app doesn't let me set that. Please set it there yourself." else null }
             catch (_: SecurityException) { "Your phone didn't allow that." }
         val answer = { text: String? -> invoke.resolve(JSObject().apply { if (text != null) put("said", text) }) }
@@ -99,6 +101,18 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
+    /** The names of your apps, for "send Raj a message on WhatsApp": it tells the HUD which sentence means an app. Money and password apps are left out. */
+    @Command
+    fun apps(invoke: Invoke) {
+        work.execute {
+            val pm = activity.packageManager
+            val names = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+                .map { it.loadLabel(pm).toString().trim() to it.activityInfo.packageName }
+                .filter { (name, pkg) -> name.isNotEmpty() && pkg != activity.packageName && !PilotRules.blocked(pkg, name) }
+            invoke.resolve(JSObject().apply { put("apps", JSArray().apply { names.map { it.first }.distinct().forEach { put(it) } }) })
+        }
+    }
+
     /** What Ultron says, or null when this phone can't: the sentence then goes to the AI. */
     private fun act(a: CommandArgs): String? = when (a.action) {
         "open" -> open(a.text)
@@ -109,7 +123,7 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
             "Alarm set for ${clock(a.hour, a.minute)}."
         }
         "timer" -> if (a.number !in 1..86400) null else {
-            countdown(a.number, "")?.let { "Your clock app doesn't take timers from me, so I set an alarm for $it instead." } ?: "Timer started: ${span(a.number)}."
+            countdown(a.number, a.text.take(60))?.let { "Your clock app doesn't take timers from me, so I set an alarm for $it instead." } ?: "Timer started: ${span(a.number)}."
         }
         "remindat" -> if (a.hour !in 0..23 || a.minute !in 0..59 || a.text.isBlank()) null else {
             go(Intent(AlarmClock.ACTION_SET_ALARM).putExtra(AlarmClock.EXTRA_HOUR, a.hour).putExtra(AlarmClock.EXTRA_MINUTES, a.minute)
@@ -222,6 +236,8 @@ class CommandPlugin(private val activity: Activity) : Plugin(activity) {
     }
 }
 
+/** Fine during lockdown: they only tell you something or make the phone quieter. */
+private val HARMLESS = setOf("battery", "pause", "quieter")
 private val CLOCK = setOf("alarm", "timer", "remindat", "remindin")
 
 /** The alarm that stands in for a timer: whole minutes, never early. Null when an alarm can't: under a minute, or a day away. */

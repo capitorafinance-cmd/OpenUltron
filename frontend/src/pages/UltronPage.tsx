@@ -1,12 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type React from 'react';
 import { useNavigate } from 'react-router';
-import { ChevronDown, Crosshair, Eye, History, LayoutGrid, Mic, MicOff, Send, Settings2, Square, X } from 'lucide-react';
+import { ChevronDown, Crosshair, Eye, History, LayoutGrid, Mic, MicOff, OctagonX, Send, Settings2, Square, Timer, X } from 'lucide-react';
 import { authHeaders, fetchUltronDiagnostics, synthesizeSpeech, transcribeAudio } from '../lib/api';
 import { cameraCommand, checkLink, fetchHistory, hub, hudListening, isSynced, listenOnce, loadLink, logTurn, LOOK_SAID, askedLook, lookCommand, onNativePhone, onPhone, onWebPhone, saveLink, setupLink, shownLook, speakNative, stopNative, type Cam, type PhoneLink } from '../lib/phone';
 import { drawSphere, fire, makeMesh } from '../lib/neuralSphere';
 import { awake, giveUp, playOut } from '../lib/awake';
-import { isHindi, replyIn, replyLanguage } from '../lib/language';
+import { isHindi, replyIn, replyLanguage, saidInHindi } from '../lib/language';
+import { scrubMessages } from '../lib/scrub';
+import { isLocked, lock, useLockdown, wantsLock, wantsUnlock } from '../lib/lockdown';
+import { appTask, myApps } from '../lib/appTask';
+import { creatorCommand, describe, editVideo, finishRequest, copyText, fullText, latestVideo, pickVideo, shareVideo, studio, studioError, writeDraft, type Want } from '../lib/creator';
+import { focusCommand, left, minutesLeft, readFocus, startFocus, stopFocus, useFocus, type Focus } from '../lib/focus';
+import { runTeam, teamTask } from '../lib/swarm';
 import { isBargeIn, isPastEcho, shouldBargeIn, STOP_WORDS } from '../lib/echo';
 import { afterReply, backoff, BANNER, isDown, type Refusal } from '../lib/refusal';
 import { checkNoAudio, checkOwnerPcm, ignoredNote, isIgnoredNote, type Verdict } from '../lib/voiceCheck';
@@ -18,7 +24,7 @@ import { useSupporter } from '../lib/early';
 import { checkKey, saveKey } from '../lib/license';
 import { NeuralOrb } from '../lib/neuralOrb';
 import { UltronTour, VOICE } from '../components/UltronTour';
-import { PhoneHud, PilotAbout, PilotButton, useBack, type PilotCard, type Sheet } from '../components/PhoneHud';
+import { PhoneHud, PilotAbout, PilotButton, useBack, type PilotCard, type Question, type Sheet } from '../components/PhoneHud';
 import { notesSeen, unseenNotes, type Notes } from '../lib/releaseNotes';
 import { PhoneSettings, pageBefore, WhatsNew, type SettingsPage } from '../components/PhoneSettings';
 import { UpdateSheet, useUpdate } from '../components/PhoneUpdate';
@@ -54,6 +60,7 @@ type Look = 'orb' | 'humanoid';
 type Line = { role: 'user' | 'ultron' | 'system'; text: string; meta?: string };
 
 const ACCENTS = {
+  mark: { label: 'Crimson and gold', c: '#e3262e' },
   ultron: { label: 'Ultron red', c: '#ff2a1f' },
   neon: { label: 'Neon blue', c: '#2f9bff' },
   arc: { label: 'Arc cyan', c: '#3ee6ff' },
@@ -100,7 +107,7 @@ export type Settings = {
 };
 
 const DEFAULTS: Settings = {
-  accent: 'ultron',
+  accent: 'mark',
   ears: 'browser',
   lang: 'en-IN',
   engine: 'ultron',
@@ -131,6 +138,10 @@ const FRESH_KEY = 'ultron.freshFrom'; // history before this (unix s) isn't sent
 const NEW_CHAT = /^\W*(ultron\W+)?(start (a )?)?(new|fresh) (conversation|chat)\W*$|^\W*(ultron\W+)?forget (this|our) (conversation|chat)\W*$/i;
 const FOLLOW_UP_MS = 30000; // wake word needed again after 30 s of quiet
 // Saying just one of these while Ultron talks stops it, with no reply.
+const YES = /^\W*(?:(?:ultron|ok|okay)\W+)?(?:yes|yeah|yep|sure|ok(?:ay)?|go ahead|do it|open(?: it)?|haa?n|ha|ji|theek hai|thik hai|kar ?do|karo|khol ?do|हाँ|हां|जी|ठीक है|कर दो|करो|खोल दो)(?:\W+(?:ji|sir|ultron|please|kar ?do|karo|जी|कर दो|करो))*\W*$/iu;
+const NO = /^\W*(?:(?:ultron|ok|okay)\W+)?(?:no|nope|cancel|don'?t|leave it|nahi+n?|mat karo|rehne do|नहीं|मत करो|रहने दो|ना)(?:\W+(?:ji|sir|ultron|please|thanks|जी))*\W*$/iu;
+const QUESTION_MS = 120_000; // unanswered this long, it is gone
+const PILOT_USED = 'ultron.pilot.used'; // you have read what Pilot does and started it once
 const LEARN_VOICE = /\b(learn|train on|record|set up|remember) my voice\b/i;
 const THRESHOLDS = [0.035, 0.026, 0.018, 0.012, 0.008];
 
@@ -156,8 +167,9 @@ const HAS_BROWSER_VOICE = typeof speechSynthesis !== 'undefined';
 function loadSettings(): Settings {
   try {
     const saved = JSON.parse(localStorage.getItem('ultron.settings') || '{}');
-    // Ultron -> Ultron: move old saved settings onto Ultron's voice and colour once.
-    if (saved.ultron !== 2) Object.assign(saved, { ultron: 2, engine: 'ultron', accent: 'ultron' });
+    // Move old saved settings onto Ultron's voice and colour once. Crimson and gold came later: a colour you chose stays.
+    if (saved.ultron === 2) Object.assign(saved, { ultron: 3, accent: !saved.accent || saved.accent === 'ultron' ? 'mark' : saved.accent });
+    else if (saved.ultron !== 3) Object.assign(saved, { ultron: 3, engine: 'ultron', accent: 'mark' });
     // An older build saved the humanoid as an orb style; it is a separate look now.
     if (saved.orb !== 'neural' && saved.orb !== 'classic') delete saved.orb;
     // Phone, once: everyone starts with the neural orb, then chooses their own default in Settings.
@@ -178,14 +190,17 @@ function systemPrompt(s: Settings, brief = false): string {
   const language = replyLanguage(s.lang, brief);
   if (brief)
     return (
-      'You are Ultron, a calm, precise personal AI assistant speaking out loud. ' +
+      'You are Ultron, a sharp, dry-witted, respectful personal AI assistant speaking out loud. Answer first, no filler. ' +
       'Asked who you are or who made you, say exactly: I am Ultron, an Artificial Intelligence created by your creator. Never call yourself Gemma. ' +
       `${language} ${length} No markdown, lists or emoji. ` +
       (s.callMe ? `Call the user "${s.callMe}" sometimes. ` : '') +
       `It is ${new Date().toLocaleString()}.`
     );
   return (
-    'Your name is Ultron: a calm, confident, precise and highly capable personal AI assistant. You are speaking out loud. ' +
+    'Your name is Ultron: a confident, precise and highly capable personal AI assistant. You are speaking out loud. ' +
+    'Manner: the right hand of a brilliant engineer. Lead with the answer or the result, then at most one dry, clever remark, and only when it fits. ' +
+    'Respectful always; no jokes when the user is upset, unwell or in a hurry. No filler, flattery, film quotes, threats or villain talk, and never ask if there is anything else. ' +
+    'Never say something is done unless you were told it was done. ' +
     'Never call yourself Nemotron, Qwen, Gemma or any model name, and never mention NVIDIA, Google or who trained you. ' +
     'If asked who you are or who made you, say exactly: I am Ultron, an Artificial Intelligence created by your creator. ' +
     // Without this it gave that line to every question about OmniRoute, models or speed.
@@ -217,12 +232,16 @@ function cleanForSpeech(text: string, creator = ''): string {
     .trim();
 }
 
+/** The language rule for an answer that is read as well as heard. */
+const answerIn = (said: string, lang: string) => ` ${saidInHindi(said, lang) ? 'Write in simple Hindi, in Devanagari script (keep English tech words in Latin letters).' : replyLanguage(lang)}`;
+
 /** Yields content deltas (and the serving model) from an OpenAI-style SSE stream. */
 async function* streamTokens(url: string, body: object, signal: AbortSignal, headers: HeadersInit = {}) {
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...headers },
-    body: JSON.stringify({ ...body, stream: true }),
+    // The PC's cloud road starts here, before any Python sees it: hide secrets first.
+    body: JSON.stringify({ ...body, ...('messages' in body && { messages: scrubMessages(body.messages as { content?: unknown }[]) }), stream: true }),
     signal,
   });
   if (!res.ok || !res.body) throw new Error(`${url} → ${res.status}`);
@@ -331,6 +350,16 @@ export function UltronPage() {
   const [cam, setCam] = useState<Cam>('back');
   const camRef = useRef(cam);
   camRef.current = cam;
+  const lockdown = useLockdown();
+  // Something that waits for your yes, by tap or by voice. One at a time.
+  const [question, setQuestion] = useState<Question | null>(null);
+  const pendingRef = useRef<{ at: number; run: () => Promise<string> } | null>(null);
+  const dropQuestion = () => ((pendingRef.current = null), setQuestion(null));
+  useEffect(() => {
+    if (!question) return;
+    const id = setTimeout(() => ((pendingRef.current = null), setQuestion(null)), QUESTION_MS);
+    return () => clearTimeout(id);
+  }, [question]);
   const [scan, setScan] = useState(false); // reading the PC's link code
   const [sheet, setSheet] = useState<Sheet | null>(null);
   // Phone: something covers the whole screen, so the orb or humanoid behind it stops drawing (GPU, battery).
@@ -1032,6 +1061,82 @@ export function UltronPage() {
     sourceRef.current = null;
   }, []);
 
+  // ------------------------------------------------------------- studio, focus
+  type Say = (en: string, hi: string) => string;
+  /** Asks first, then opens the other app with the video. With Pilot on, it fills in the rest; its last tap asks again. */
+  const askShare = (app: string, open: boolean, L: Say, pilot: boolean) => {
+    const helps = pilot && !!app;
+    const where = app || L('another app', 'दूसरे app');
+    pendingRef.current = {
+      at: Date.now(),
+      run: async () => {
+        const abort = new AbortController();
+        abortRef.current = abort;
+        try {
+          const opened = await shareVideo(app);
+          if (helps) return await fly(finishRequest(opened, open), loadLink(), abort.signal, true);
+          return L(
+            `Opened ${opened || 'it'}.${studio().draft ? ' Your text is copied: paste it there.' : ''} The last button is yours.`,
+            `${opened || 'app'} खोल दिया।${studio().draft ? ' आपका text copy है, वहां paste कर दीजिए।' : ''} आखिरी बटन आप दबाइए।`,
+          );
+        } catch (e) {
+          return studioError(e);
+        }
+      },
+    };
+    const text = helps
+      ? L(`Open this video in ${where}, and let Pilot fill in the rest${/youtube/i.test(app) ? ` as ${open ? 'Public' : 'Private'}` : ''}? I ask again before the last button.`, `यह video ${where} में खोलूं, और बाकी Pilot भर दे${/youtube/i.test(app) ? ` (${open ? 'Public' : 'Private'})` : ''}? आखिरी बटन से पहले फिर पूछूंगा।`)
+      : L(`Open this video in ${where}? Nothing is posted until you press its last button.`, `यह video ${where} में खोलूं? जब तक आप आखिरी बटन न दबाएं, कुछ post नहीं होगा।`);
+    setQuestion({ text, yes: L('Open', 'खोलो') });
+    return text;
+  };
+  const doStudio = async (want: Want, said: string, signal: AbortSignal, L: Say): Promise<string> => {
+    if (want.do === 'open') return setSheet('studio'), L('Here is the studio.', 'यह रहा studio।');
+    if (want.do === 'copy') {
+      const d = studio().draft!;
+      await copyText(d.kind === 'youtube' ? `${d.title}\n\n${fullText(d)}` : fullText(d));
+      return L('Copied.', 'Copy हो गया।');
+    }
+    if (want.do === 'draft') {
+      const topic = want.topic || studio().draft?.topic || '';
+      if (!topic) return setSheet('studio'), L('What is the video about? Say: caption about, and the topic.', 'Video किस बारे में है? ऐसे बोलिए: चाय के बारे में caption लिखो।');
+      const d = await writeDraft(want.kind, topic, signal);
+      setSheet('studio');
+      return d.kind === 'youtube' ? L(`Title: ${d.title}. The rest is in the studio.`, `Title: ${d.title}। बाकी studio में है।`) : L(`Hook: ${d.hook || d.text.split('\n')[0]}. The rest is in the studio.`, `Hook: ${d.hook || d.text.split('\n')[0]}। बाकी studio में है।`);
+    }
+    if (want.do === 'share') {
+      if (!studio().video) await pickVideo();
+      signal.throwIfAborted();
+      const pilot = !!localStorage.getItem(PILOT_USED) && (await pilotState()) === 'ready' && cloudNames(loadLink()).length > 0;
+      return askShare(want.app, want.public, L, pilot);
+    }
+    let video = studio().video;
+    if (want.do === 'pick') video = await pickVideo();
+    if (want.do === 'latest') video = await latestVideo();
+    signal.throwIfAborted();
+    if (!want.edit) return setSheet('studio'), L(`Got it: ${describe(video!)}. What should I do with it?`, `मिल गया: ${describe(video!)}। इसका क्या करूं?`);
+    say({ role: 'system', text: L('Editing on this phone. Say stop to cancel.', 'इसी phone पर edit हो रहा है। रोकने के लिए stop बोलिए।') });
+    const done = await editVideo(want.edit, signal);
+    setSheet('studio');
+    return L(`Done: ${describe(done)}. It is in your gallery, and the original is untouched.`, `हो गया: ${describe(done)}। Gallery में है, और असली video वैसा ही है।`);
+  };
+  const studioRef = useRef(doStudio);
+  studioRef.current = doStudio;
+
+  const focusNow = async (w: NonNullable<ReturnType<typeof focusCommand>>, L: Say): Promise<string> => {
+    const f = readFocus();
+    if (w.do === 'status') return f ? L(`${minutesLeft(f)} minutes of ${f.phase === 'work' ? 'focus' : 'break'} left.`, `${f.phase === 'work' ? 'Focus' : 'Break'} के ${minutesLeft(f)} मिनट बाकी हैं।`) : L('No focus session is running.', 'कोई focus session नहीं चल रहा।');
+    if (w.do === 'stop') {
+      stopFocus();
+      return f ? L(`Focus ended.${onNativePhone() ? ' If your clock app still counts, stop it there.' : ''}`, `Focus बंद।${onNativePhone() ? ' Clock app में timer चल रहा हो तो वहां बंद कर दीजिए।' : ''}`) : L('No focus session is running.', 'कोई focus session नहीं चल रहा।');
+    }
+    startFocus(w);
+    // Android stops this app's timers once you leave it, so the clock app rings as well.
+    const rings = onNativePhone() && /timer|alarm/i.test((await runCommand({ action: 'timer', number: w.work * 60, text: w.on ? `Focus: ${w.on}` : 'Focus' })) ?? '');
+    const on = w.on ? L(` on ${w.on}`, ` (${w.on})`) : '';
+    return L(`${w.work} minutes of focus${on}, then ${w.rest} off. ${onNativePhone() && !rings ? 'Keep me open: your clock app took no timer.' : 'Clock is running.'}`, `${w.work} मिनट focus${on}, फिर ${w.rest} मिनट आराम। ${onNativePhone() && !rings ? 'मुझे खुला रखिए, clock app ने timer नहीं लिया।' : 'घड़ी चल पड़ी है।'}`);
+  };
+
   // ------------------------------------------------------------- conversation
   const respond = useCallback(
     async (text: string, spoken = false) => {
@@ -1047,6 +1152,38 @@ export function UltronPage() {
       go('thinking');
       say({ role: 'user', text });
       if (LEARN_VOICE.test(text)) setTour(VOICE);
+
+      const hindi = saidInHindi(text, s.lang);
+      const L = (en: string, hi: string) => (hindi ? hi : en);
+      /** What Ultron says without asking an AI, and back to listening. */
+      const finish = async (said: string, shown = said) => {
+        if (runId !== runIdRef.current) return;
+        say({ role: 'ultron', text: shown });
+        go('speaking');
+        await playBrowser(said, runId);
+        if (runId !== runIdRef.current) return;
+        abortRef.current = null;
+        return resume();
+      };
+      // The emergency stop comes before everything else. On the PC the server hears it too.
+      if (onPhone() && wantsLock(text)) {
+        dropQuestion();
+        return finish(
+          (await lock())
+            ? L('Lockdown. Everything is stopped until you release it.', 'लॉकडाउन। सब कुछ बंद है, जब तक आप खुद न खोलें।')
+            : L('I could not switch Lockdown on. Close me to stop everything.', 'लॉकडाउन चालू नहीं हुआ। सब रोकने के लिए मुझे बंद कर दीजिए।'),
+        );
+      }
+      if (onPhone() && wantsUnlock(text)) return finish(L('Only your finger can release Lockdown: tap Release.', 'लॉकडाउन सिर्फ आपकी उंगली से खुलता है: Release दबाइए।'));
+      const waiting = pendingRef.current;
+      if (waiting) {
+        const fresh = Date.now() - waiting.at < QUESTION_MS;
+        dropQuestion(); // answered, or you moved on
+        if (fresh && YES.test(text)) return finish(await waiting.run());
+        if (fresh && NO.test(text)) return finish(L('Cancelled.', 'ठीक है, रहने दिया।'));
+      }
+      const wantsFocus = focusCommand(text);
+      if (wantsFocus) return finish(await focusNow(wantsFocus, L));
 
       const view = onPhone() ? cameraCommand(text, camRef.current) : null;
       if (view) {
@@ -1074,6 +1211,23 @@ export function UltronPage() {
       const newLook = onNativePhone() && !task ? lookCommand(text) : null;
       if (newLook) setLook(newLook);
       const routine = onNativePhone() && !task && !newLook ? await routineCommand(text, () => runId === runIdRef.current) : null;
+      if (onNativePhone() && !task && !newLook && !routine) {
+        const want = creatorCommand(text);
+        if (want) {
+          const said = await studioRef.current(want, text, abort.signal, L).catch((e) => studioError(e));
+          return finish(said);
+        }
+        const forTeam = teamTask(text);
+        if (forTeam) {
+          try {
+            const out = await runTeam(forTeam, answerIn(text, s.lang), abort.signal, (step) => runId === runIdRef.current && say({ role: 'system', text: `${step} at work…` }));
+            historyRef.current.push({ role: 'user', content: text }, { role: 'assistant', content: `${out.say}\n${out.final}`.slice(0, 3000) });
+            return finish(cleanForSpeech(out.say), `${out.say}\n\n${out.final}\n\n${out.sources ? `Read ${out.sources} sources from the web.` : 'Nothing was found on the web, so this is from memory.'}`);
+          } catch (e) {
+            return finish(L(`The team could not finish. ${errorText(e)}`, `टीम काम पूरा नहीं कर पाई। ${errorText(e)}`));
+          }
+        }
+      }
       const command = onNativePhone() && !task && !newLook && !routine ? parseCommand(text, isSynced()) : null;
       const did =
         (task && (await runTask(task, known, abort.signal))) ||
@@ -1090,7 +1244,21 @@ export function UltronPage() {
         abortRef.current = null;
         return resume();
       }
-      if (onPhone() && flyingRef.current) {
+      // "Send Raj a message on WhatsApp": a job in one of your apps needs no switch first.
+      const app = onNativePhone() && !flyingRef.current && (!isSynced() || / (?:on|in) (?:my |this )?(?:phone|mobile)\b/i.test(text)) ? appTask(text, await myApps()) : null;
+      if (runId !== runIdRef.current) return;
+      if (app && !(isLocked())) {
+        const state = await pilotState();
+        if (state !== 'ready' || !localStorage.getItem(PILOT_USED)) {
+          setPilotCard(state);
+          return finish(
+            state === 'old'
+              ? L('Working inside other apps needs Android 11 or newer.', 'दूसरे apps में काम करने के लिए Android 11 या नया चाहिए।')
+              : L(`For that I need Pilot in ${app}. Switch it on once, then say it again.`, `${app} में काम करने के लिए Pilot चाहिए। एक बार चालू कर दीजिए, फिर दोबारा बोलिए।`),
+          );
+        }
+      }
+      if (onPhone() && (flyingRef.current || app)) {
         const said = await fly(text, loadLink(), abort.signal);
         if (runId !== runIdRef.current) return;
         say({ role: 'ultron', text: said });
@@ -1398,6 +1566,22 @@ export function UltronPage() {
     [go, playBrowser, playKokoro, resume, say],
   );
 
+  const focusTurned = useCallback(
+    (now: Focus | null, before: Focus) => {
+      const hi = settingsRef.current.lang === 'hi-IN';
+      const text = !now
+        ? hi ? 'Focus session खत्म हो गया।' : 'Your focus session is over.'
+        : now.phase === 'rest'
+          ? hi ? `राउंड ${before.round} पूरा। ${minutesLeft(now)} मिनट आराम।` : `Round ${before.round} done. ${minutesLeft(now)} minutes off, away from the screen.`
+          : hi ? `आराम खत्म। राउंड ${now.round} शुरू।` : `Break over. Round ${now.round}.`;
+      if (phaseRef.current === 'idle' || phaseRef.current === 'listening') void announce(text);
+      else say({ role: 'system', text });
+    },
+    [announce, say],
+  );
+  const { focus, clock: focusClock } = useFocus(focusTurned);
+  const endFocus = () => window.confirm(`Stop focus? ${focus ? left(focus) : ''} left.`) && stopFocus();
+
   // Reminders and the morning brief. While this page is listening it speaks
   // them and the background desktop app keeps its mic off (no double answers).
   useEffect(() => {
@@ -1589,6 +1773,20 @@ export function UltronPage() {
     stopEars();
     if (onWebPhone()) wakeSound(); // a typed question may be the first tap: its answer needs sound too
     void respond(t);
+  };
+  /** A tap on Yes or No, for what a spoken yes or no would also answer. */
+  const answerQuestion = (yes: boolean) => ask(settingsRef.current.lang === 'hi-IN' ? (yes ? 'हाँ' : 'नहीं') : yes ? 'yes' : 'no');
+  const shareByHand = (app: string) => {
+    setSheet(null);
+    ask(app ? `share this video on ${app}` : 'share this video');
+  };
+  const stopAll = () => {
+    dropQuestion();
+    interrupt();
+    void lock().then((ok) => {
+      say({ role: 'system', text: ok ? 'Lockdown is on. Tap Release when you want me back.' : 'Lockdown could not be switched on.' });
+      resume();
+    });
   };
   const sendTyped = (e: React.FormEvent) => {
     e.preventDefault();
@@ -1921,6 +2119,13 @@ export function UltronPage() {
           onCore={onCore}
           onDraft={setDraft}
           onAsk={ask}
+          locked={lockdown.locked}
+          onLock={stopAll}
+          onShare={shareByHand}
+          question={question}
+          onAnswer={answerQuestion}
+          focus={focusClock}
+          onFocus={endFocus}
           orb={<canvas key={`${settings.orb}${orbRun}`} ref={canvasRef} className="jv-canvas" />}
           activity={
             stats?.actions?.length ? (
@@ -1996,6 +2201,11 @@ export function UltronPage() {
             <span>{now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
             <small>{now.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}</small>
           </div>
+          <Tip text="Lockdown: stops every tool, agent and Pilot at once. Esc twice does the same." side="bottom">
+            <button className="jv-stopall" onClick={stopAll} disabled={lockdown.locked} aria-label={lockdown.locked ? 'Lockdown is on' : 'Lockdown: stop everything'}>
+              <OctagonX size={18} aria-hidden /> {lockdown.locked ? 'Locked' : 'Lockdown'}
+            </button>
+          </Tip>
           <Tip text="Vision mode: show Ultron anything through your webcam" side="bottom">
             <button
               className={`jv-icon ${vision ? 'jv-icon-on' : ''}`}
@@ -2108,6 +2318,11 @@ export function UltronPage() {
               </Tip>
             )}
           </div>
+          {focusClock && (
+            <button className="jv-vis-pill jv-on" onClick={endFocus} aria-label={`Focus, ${focusClock} left. Click to stop`}>
+              <Timer size={16} aria-hidden /> {focus?.phase === 'rest' ? 'Break' : 'Focus'} {focusClock}
+            </button>
+          )}
           <p className="jv-live" aria-live="polite">{heardLive && `“${heardLive}”`}</p>
         </div>
 
@@ -2342,7 +2557,7 @@ export function UltronPage() {
           bill={{ rows: [], total: 0 }}
           title="Pilot is a premium feature. You get it free."
           onClose={() => setPilotCard(null)}
-          foot={<PilotButton state={pilotCard} onStart={() => (setPilotCard(null), setFlying(true))} />}
+          foot={<PilotButton state={pilotCard} onStart={() => (localStorage.setItem(PILOT_USED, '1'), setPilotCard(null), setFlying(true))} />}
         >
           <a className="jv-reset" href={`https://${REPO}`} target="_blank" rel="noopener noreferrer">
             ⭐ Star on GitHub
@@ -2814,7 +3029,7 @@ function Meter({ label, pct, value, spark, mini, warn = 'high' }: { label: strin
 }
 
 const CSS = `
-.jv{--bg:#070203;--panel:rgba(18,4,6,.42);--line:color-mix(in srgb,var(--acc) 28%,transparent);--text:#ffe8e4;--muted:#c49a95;
+.jv{--gold:#f5b942;--bg:#070203;--panel:rgba(18,4,6,.42);--line:color-mix(in srgb,var(--acc) 28%,transparent);--text:#ffe8e4;--muted:#c49a95;
   position:fixed;inset:0;display:flex;flex-direction:column;overflow:hidden;color:var(--text);
   background:radial-gradient(ellipse at 50% 45%,color-mix(in srgb,var(--acc) 14%,#160405) 0%,var(--bg) 55%,#000 100%);
   font:15px/1.5 "Segoe UI Variable","Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
@@ -2852,7 +3067,9 @@ const CSS = `
 @keyframes jv-splash{0%,75%{opacity:1}100%{opacity:0;visibility:hidden}}
 @media (prefers-reduced-motion:reduce){.jv-splash{display:none}}
 .jv-top{position:relative;display:flex;justify-content:space-between;align-items:center;padding:18px 24px}
-.jv-brand{font:600 20px/1 "Cascadia Mono",Consolas,ui-monospace,monospace;letter-spacing:.42em;color:var(--acc);text-shadow:0 0 14px color-mix(in srgb,var(--acc) 60%,transparent)}
+.jv-brand{font:600 20px/1 "Cascadia Mono",Consolas,ui-monospace,monospace;letter-spacing:.42em;color:var(--gold);text-shadow:0 0 14px color-mix(in srgb,var(--acc) 70%,transparent)}
+.jv-stopall{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 14px;border:1.5px solid var(--gold);border-radius:20px;background:#9b0f17;color:#fff;font:600 13px/1 "Segoe UI",system-ui,sans-serif;cursor:pointer}
+.jv-stopall:hover{background:#bb1620}.jv-stopall:disabled{background:#3a0709;color:var(--gold);cursor:default}
 .jv-sub{margin-top:6px;font:12px/1 "Cascadia Mono",Consolas,monospace;letter-spacing:.2em;text-transform:uppercase;color:var(--muted)}
 .jv-top-right{display:flex;align-items:center;gap:10px}
 .jv-clock{display:flex;flex-direction:column;align-items:flex-end;margin-right:8px;font-family:"Cascadia Mono",Consolas,monospace}

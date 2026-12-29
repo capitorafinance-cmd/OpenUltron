@@ -80,6 +80,43 @@ class PilotRulesTest {
         assertTrue(PilotRules.typable("I'll be there at 8"))
     }
 
+    @Test fun hidesIndianIds() {
+        assertEquals("PAN [hidden]", PilotRules.redact("PAN ABCPL1234C"))
+        assertEquals("Pay [hidden] now", PilotRules.redact("Pay asha.k@okhdfcbank now"))
+        assertEquals("Mail asha@gmail.com", PilotRules.redact("Mail asha@gmail.com"))
+        assertEquals("Aadhaar [hidden]", PilotRules.redact("Aadhaar 2341 2341 2346"))
+        assertEquals("[hidden] is your OTP", PilotRules.redact("482913 is your OTP"))
+        assertEquals("1,284,913 views", PilotRules.redact("1,284,913 views"))
+        assertEquals("Call 9876543210", PilotRules.redact("Call 9876543210"))
+        assertFalse(PilotRules.typable("my aadhaar is 2341 2341 2346"))
+    }
+
+    @Test fun aadhaarHasACheckDigit() {
+        assertTrue(IndianIds.verhoeff("234123412346"))
+        assertFalse(IndianIds.verhoeff("234123412347"))
+        assertEquals("order 234123412347", IndianIds.hide("order 234123412347")) // just a long number
+    }
+
+    @Test fun staysOffMoneyWebsites() {
+        for (site in listOf("https://www.onlinesbi.sbi.co.in/login", "netbanking.hdfcbank.com", "paypal.com/signin", "pay.google.com", "vault.bitwarden.com"))
+            assertTrue(site, PilotRules.blockedSite(site))
+        for (site in listOf("youtube.com", "https://www.instagram.com/reels", "news about bank.com today", "wisegeek.com", "")) assertFalse(site, PilotRules.blockedSite(site))
+        assertTrue(PilotRules.onBlockedSite("url_bar", "netbanking.hdfcbank.com"))
+        assertFalse(PilotRules.onBlockedSite("title", "netbanking.hdfcbank.com"))
+        for (app in listOf("CRED", "com.mobikwik_new", "com.dreamplug.androidapp", "NordPass")) assertTrue(app, PilotRules.blocked(app))
+        for (app in listOf("Credits", "InShot", "CapCut", "com.instagram.android", "Kinemaster")) assertFalse(app, PilotRules.blocked(app))
+    }
+
+    @Test fun asksBeforeAVideoGoesOut() {
+        for (label in listOf("Upload Short", "Upload video", "Share", "अपलोड करें", "Go live", "Schedule")) assertTrue(label, PilotRules.risky(label, ""))
+        assertTrue(PilotRules.risky("", "upload_bottom_button"))
+        assertTrue("everyone" in PilotRules.audience("Upload Short", "", "text \"Public\""))
+        assertTrue("only you" in PilotRules.audience("", "upload_button", "button \"Visibility, Private\""))
+        assertTrue("everyone" in PilotRules.audience("Upload", "", "text \"Private\"\ntext \"Public\"")) // unsure: say the worse one
+        assertEquals("", PilotRules.audience("Next", "", "text \"Public\""))
+        assertEquals("", PilotRules.audience("Upload", "", "text \"Details\""))
+    }
+
     @Test fun asksEveryAiASecondTimeBeforeGivingUp() {
         val asked = mutableListOf<String>()
         fun run(answers: List<String?>): String? { asked.clear(); return PilotRules.quickest(mutableListOf("a", "b"), 5_000, { asked += "pause" }) { r -> asked += r; answers[asked.count { it != "pause" } - 1] } }

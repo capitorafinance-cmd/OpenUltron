@@ -25,6 +25,11 @@ default_model = "qwen3.5:9b"
 default_agent = "orchestrator"
 max_turns = 10
 
+# shell_exec and code_interpreter are off without this line, listed below or not.
+# It means: I accept that the agent runs commands as me. Each call still asks.
+[security]
+allow_local_code = true
+
 [tools]
 enabled = [
     "shell_exec",

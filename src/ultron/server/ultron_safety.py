@@ -19,6 +19,7 @@ import time
 from typing import Any
 
 from ultron.core.paths import get_config_dir
+from ultron.security import indian_ids
 
 HIDDEN = "[hidden]"
 
@@ -302,7 +303,7 @@ def redact(text: str) -> str:
         digits = re.sub(r"\D", "", m.group(0))
         return HIDDEN if 13 <= len(digits) <= 19 and _luhn(digits) else m.group(0)
 
-    return _CARD.sub(card, text)
+    return indian_ids.scrub(_CARD.sub(card, text), HIDDEN)
 
 
 def looks_secret(text: str) -> bool:

@@ -91,6 +91,21 @@ internet, but no AI key and no new permission.
 - Linked to your PC, the PC gives its own brief, with your mail and calendar. "Morning brief on my phone" gives this one.
 - The city goes to Open-Meteo and the headlines come from Google News. Nothing goes to an AI.
 
+## Studio, focus and the team
+
+What to say is in the [guide](../docs/getting-started/android.md#make-and-post-a-video). Where it is:
+
+| What | Voice and screen (`frontend/src`) | Phone (`gen/android/.../com/ultron/phone`) |
+|---|---|---|
+| Video studio | `lib/creator.ts`, `components/Studio.tsx` | `CreatorPlugin.kt` (AndroidX Media3), `CreatorRules.kt` |
+| "Send ... on WhatsApp" | `lib/appTask.ts` | `CommandPlugin.kt` (`apps`), `PilotService.kt` |
+| Focus timer | `lib/focus.ts` | the clock app, through `CommandPlugin.kt` |
+| Researcher, Architect, Reviewer | `lib/swarm.ts` | web look-ups in `CommandPlugin.kt` |
+| Emergency stop | `lib/lockdown.ts`, `components/Lockdown.tsx` | `Lockdown.kt`, `LockTile.kt` |
+| Hiding secrets | `lib/scrub.ts` | `PilotRules.kt`, `IndianIds.kt` |
+
+Nothing publishes by itself: sharing needs a yes in Ultron, and Pilot's last tap needs another one on its bar.
+
 ## Pilot (Android 11 or newer)
 
 Tap the crosshair and say what to do: "open Clock and set an alarm for 7". Ultron reads the
@@ -99,7 +114,7 @@ names of the buttons on the screen, asks your AI for the next step, and taps, ty
 - Off until you allow **Ultron Pilot** in Android's Accessibility settings. It switches itself off
   after 5 quiet minutes, and stops when the phone locks.
 - The words on the screen go to the AI you chose. Card numbers and one-time codes are hidden first.
-- It asks on its own bar before sending, buying, deleting, installing and similar taps. It never
+- It asks on its own bar before sending, uploading, buying, deleting, installing and similar taps. It never
   types into password boxes, and refuses banking, payment, wallet and password apps.
 - **STOP** on the bar stops it at once.
 - It is a helper, not a promise: it can tap the wrong thing. Watch it work.
@@ -123,7 +138,11 @@ It builds on [OpenPhoneUse](https://github.com/joungminsung/OpenPhoneUse) (MIT):
 
 ## Build
 
-Needs JDK 17, the Android SDK (platform 35, NDK 27) and Rust's Android targets.
+GitHub builds it for you, without a PC: **Actions > Android APK > Run workflow**. Your own name, icon, package ID and
+signing key are in [Build your own Android app](../docs/development/rebranding.md).
+
+On your own computer it needs JDK 17, the Android SDK (platform 37, NDK 27) and Rust's Android target
+(`rustup target add aarch64-linux-android`).
 
 ```
 cd frontend && npm run build:tauri

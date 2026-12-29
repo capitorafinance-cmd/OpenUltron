@@ -25,6 +25,7 @@ from typing import Any, Callable
 from urllib.parse import urlparse
 
 from ultron.core.paths import get_config_dir
+from ultron.security import app_guard
 
 PROFILE_DIR = get_config_dir() / "ultron-edge-profile"
 
@@ -263,6 +264,14 @@ class _Worker:
                 done.put((False, exc))
 
 
+def _page_to_act_on(w: _Worker) -> Any:
+    """The open page, unless it is a bank, payment or password site: a link or a
+    redirect can lead to one that was never opened by name."""
+    page = w._page()
+    app_guard.check_url(page.url)
+    return page
+
+
 _worker: _Worker | None = None
 _wlock = threading.Lock()
 _last_f12 = 0.0
@@ -381,6 +390,7 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         host = urlparse(url).hostname or ""
         if urlparse(url).scheme not in ("http", "https") or not host:
             return "That isn't a web address I can open."
+        app_guard.check_url(url)
         if not _named_by_user(host, said):
             return {
                 "confirm": f"I'd like to open {host} in the Ultron browser. Say yes to open it, or cancel.",
@@ -393,7 +403,7 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
         def read(w: _Worker) -> dict[str, Any]:
-            page = w._page()
+            page = _page_to_act_on(w)
             # A tab a click just opened may still be loading. One that never finishes
             # is read as it is.
             try:
@@ -442,7 +452,7 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             return "I don't type passwords, PINs, codes or card numbers. Please type that yourself in the Ultron browser."
 
         def type_(w: _Worker) -> str:
-            page = w._page()
+            page = _page_to_act_on(w)
             pat = re.compile(re.escape(field), re.I)
             loc = None
             for cand in (
@@ -483,7 +493,7 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             "arrowright": "ArrowRight",
         }.get(key, key.capitalize())
         return _w().call(
-            lambda w: (w._page().keyboard.press(canon), f"Pressed {canon}.")[1]
+            lambda w: (_page_to_act_on(w).keyboard.press(canon), f"Pressed {canon}.")[1]
         )
 
     if name == "browser_devtools":
@@ -497,6 +507,7 @@ def execute(action: str, args: dict[str, Any]) -> str:
 
         def go(w: _Worker) -> str:
             page = w._page()
+            app_guard.check_url(args["url"])
             page.goto(args["url"], wait_until="domcontentloaded", timeout=30000)
             page.bring_to_front()
             return f"Opened {page.title() or urlparse(args['url']).hostname} in the Ultron browser."
@@ -506,7 +517,7 @@ def execute(action: str, args: dict[str, Any]) -> str:
     if action == "browser_click":
 
         def click(w: _Worker) -> str:
-            page = w._page()
+            page = _page_to_act_on(w)
             loc = _locate(page, args["text"])
             if loc is None:
                 return f"I couldn't find “{args['text']}” on this page."

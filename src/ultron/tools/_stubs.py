@@ -277,6 +277,14 @@ class ToolExecutor:
                 success=False,
             )
 
+        # Lockdown beats everything, a yes included.
+        from ultron.security import lockdown, tiers
+
+        if lockdown.active():
+            return ToolResult(
+                tool_name=tool_call.name, content=lockdown.SAID, success=False
+            )
+
         # Rate limiting — checked before any other gate so a hammering
         # agent/skill can't burn through boundary/capability/taint checks.
         if self._rate_limiter is not None:
@@ -397,8 +405,14 @@ class ToolExecutor:
         if isinstance(params, dict):
             params.pop("_taint", None)
 
-        # Confirmation check for sensitive tools
-        if tool.spec.requires_confirmation:
+        if tool_call.name in tiers.LOCAL_CODE and not tiers.local_code_allowed():
+            return ToolResult(
+                tool_name=tool_call.name, content=tiers.LOCAL_CODE_OFF, success=False
+            )
+
+        # Green runs; yellow and red need a yes (security/tiers.py)
+        tier = tiers.tool_tier(tool, params)
+        if tier is not tiers.Tier.GREEN:
             if not self._interactive or self._confirm_callback is None:
                 return ToolResult(
                     tool_name=tool_call.name,
@@ -409,12 +423,19 @@ class ToolExecutor:
                     ),
                     success=False,
                 )
-            prompt = f"Allow execution of tool '{tool_call.name}' with args {params}?"
+            prompt = (
+                f"[{tier.value.upper()}] Allow execution of tool "
+                f"'{tool_call.name}' with args {params}?"
+            )
             if not self._confirm_callback(prompt):
                 return ToolResult(
                     tool_name=tool_call.name,
                     content=f"Tool '{tool_call.name}' execution denied by user.",
                     success=False,
+                )
+            if lockdown.active():  # engaged while the question was open
+                return ToolResult(
+                    tool_name=tool_call.name, content=lockdown.SAID, success=False
                 )
 
         # Emit start event. ``agent`` carries the managed-agent UUID so the

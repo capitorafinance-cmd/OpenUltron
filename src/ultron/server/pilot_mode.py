@@ -22,6 +22,8 @@ import threading
 import time
 from typing import Any
 
+from ultron.security import lockdown
+
 logger = logging.getLogger(__name__)
 
 # step: actions done this run; since/took: when it started and how long it took
@@ -141,6 +143,7 @@ class _Stop:
         was_down = False
         user32.GetAsyncKeyState(0x1B)  # forget a press from before this run
         looked = time.time()
+        checked = 0.0
         while not self._done.is_set():
             # 0x8000: held now. 1: pressed since the last look (late on a busy PC).
             state, now = user32.GetAsyncKeyState(0x1B), time.time()
@@ -154,6 +157,10 @@ class _Stop:
                 if len(presses) >= 2 or away > 0.25:
                     self.why = "You pressed Esc twice, so I stopped."
             was_down, looked = held, now
+            if not self.why and now - checked > 0.2:
+                checked = now
+                if lockdown.active():
+                    self.why = lockdown.SAID
             time.sleep(0.025)
 
     def mark(self) -> None:  # where our last action left the pointer
@@ -254,6 +261,7 @@ def _stream(messages: list[dict[str, Any]]):  # -> Iterator[str]
     from ultron.server import ultron_brain as b
 
     url, headers, model = b._endpoint(b.BRAIN_MODEL)
+    messages = b.scrubbed(messages)  # the screen's words, before they leave this PC
     body: dict[str, Any] = {
         "model": model,
         "messages": messages,
@@ -555,7 +563,8 @@ def run(conv: str, said: str, run_tool=None):  # noqa: ANN001, PLR0912, PLR0915 
         return
     stop = _Stop()
     STATE.update(step=0, since=time.time(), took=0.0)
-    desktop_control.HALT = lambda: bool(stop.why)  # Esc also ends a long typing
+    # Esc also ends a long typing, and so does Lockdown
+    desktop_control.HALT = lambda: bool(stop.why) or lockdown.active()
     desktop_control.GLIDE = True  # the pointer flies to each target, so you see it move
     done_lines: list[str] = []
     opened = ""  # an app Pilot just opened: read that window, not whatever is in front
@@ -707,7 +716,7 @@ def run(conv: str, said: str, run_tool=None):  # noqa: ANN001, PLR0912, PLR0915 
         )
     finally:
         desktop_control.GLIDE = False
-        desktop_control.HALT = lambda: False
+        desktop_control.HALT = lockdown.active
         stop.close()
         STATE["at"] = time.time()  # the idle clock starts after the run
         STATE["took"] = STATE["at"] - STATE["since"]

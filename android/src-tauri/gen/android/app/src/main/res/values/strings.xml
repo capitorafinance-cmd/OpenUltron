@@ -2,5 +2,11 @@
     <string name="app_name">"Ultron"</string>
     <string name="main_activity_title">"Ultron"</string>
     <string name="pilot_name">Ultron Pilot</string>
-    <string name="pilot_about">Lets Ultron read the screen, tap and type for you, only while it does something you asked for in Ultron. The words on the screen then go to the AI you chose. It asks before sending, buying or deleting, never types passwords, and stays out of banking apps. Stop it with the STOP button.</string>
+    <string name="pilot_about">Lets Ultron read the screen, tap and type for you, only while it does something you asked for in Ultron. The words on the screen then go to the AI you chose. It asks before sending, uploading, buying or deleting, never types passwords, and stays out of banking apps. Stop it with the STOP button.</string>
+    <string name="lock_tile">Ultron STOP</string>
+    <string name="lock_tile_on">Ultron locked</string>
+    <string name="lock_release_title">Release lockdown?</string>
+    <string name="lock_release_text">Ultron can then use your phone again when you ask it to: Pilot, taught tasks, instant commands, editing and sharing.</string>
+    <string name="lock_release_no">Stay locked</string>
+    <string name="lock_release_yes">Release</string>
 </resources>

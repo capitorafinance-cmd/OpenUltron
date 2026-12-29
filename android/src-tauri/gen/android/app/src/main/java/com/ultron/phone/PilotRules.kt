@@ -88,6 +88,7 @@ never from memory. A screen with nothing on it proves nothing: wait 1000 and loo
 Searching is not answering: if the answer isn't on the screen yet, wait 2000, then scroll down, and only then
 say done with what you found, or that you couldn't find it.
 Never do anything the request didn't ask for. Never type passwords, PINs, codes or card numbers.
+Uploading a video: fill in the title and text, set the visibility to Private unless the request says public, and tap the upload button last.
 
 Example. Request: search for cats. Screen: #4 field "Search". Your reply:
 type #4 "cats"
@@ -170,7 +171,8 @@ press enter"""
     private val RISKY = Regex(
         """\b(delete|remove|erase|clear all|format|uninstall|install|update|send|post|publish|submit|reply|share|tweet|forward|buy|pay|purchase|""" +
             """order|checkout|check out|subscribe|unsubscribe|donate|book|transfer|withdraw|deposit|confirm|accept|agree|allow|grant|""" +
-            """approve|call|dial|block|report|reset|sign out|log ?out|turn off|disable|power off|restart)\b|भेज|हटा|मिटा|खरीद|भुगतान|कॉल""",
+            """approve|call|dial|block|report|reset|sign out|log ?out|turn off|disable|power off|restart|upload|go live|schedule|premiere)\b|""" +
+            """भेज|हटा|मिटा|खरीद|भुगतान|कॉल|अपलोड|पोस्ट|शेयर|प्रकाशित""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -198,23 +200,58 @@ press enter"""
     private val BLOCKED = Regex(
         """bank|wallet|upi\b|\bbhim|paytm|phonepe|paisa|paypal|(^|[._ ])[gs]?pay\b|\bsbi|yono|hdfc|icici|axis\.?mobile|kotak|""" +
             """authenticator|password|1password|bitwarden|lastpass|keepass|dashlane|proton\.?pass|coinbase|binance|metamask|crypto|""" +
-            """zerodha|kite|groww|upstox|robinhood|revolut|venmo|cash ?app|permissioncontroller|packageinstaller""",
+            """zerodha|kite|groww|upstox|robinhood|revolut|venmo|cash ?app|permissioncontroller|packageinstaller|""" +
+            """mobikwik|freecharge|dreamplug|^cred$|razorpay|bharatpe|angel ?(one|broking)|idfc|\bpnb\b|\bindie\b|nord ?pass|enpass|robo ?form|keeper ?security|\bauthy\b|""" +
+            """coindcx|coinswitch|wazirx|phantom wallet""",
         RegexOption.IGNORE_CASE,
     )
 
     /** Money, password and permission apps: Pilot never reads or touches them. */
     fun blocked(vararg names: String?): Boolean = names.any { it != null && BLOCKED.containsMatchIn(it) }
 
+    // The same sites as src/ultron/security/app_guard.py: money and passwords, in a browser.
+    private val SITES = Regex(
+        """(?:^|[.-])(?:[a-z0-9-]*bank(?:ing|ofindia|ofbaroda|ofamerica)?|[a-z0-9-]*netbanking|onlinesbi|sbi|sbicard|hdfc|hdfcsec|icici|icicidirect|kotak|""" +
+            """idfcfirst|paytm|phonepe|paypal|razorpay|mobikwik|freecharge|cred|stripe|wise|revolut|venmo|cash|chase|hsbc|citi|barclays|wellsfargo|capitalone|santander|""" +
+            """monzo|1password|bitwarden|lastpass|dashlane|nordpass|enpass|roboform|zerodha|groww|upstox|angelone|robinhood|coinbase|binance|metamask|coindcx|wazirx)""" +
+            """\.(?:com|co|in|net|org|club|app|io|eu|us|me|bank|gov|tech|uk)(?:\.[a-z]{2})?$|^(?:pay|passwords|payments)\.google\.com$|^pay\.amazon\.[a-z]+$|^vault\.""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val ADDRESS_BARS = setOf("url_bar", "location_bar_edit_text", "mozac_browser_toolbar_url_view", "omnibarTextInput", "address_bar", "url")
+
+    /** A bank's or password manager's website. */
+    fun blockedSite(address: String): Boolean {
+        val host = address.trim().lowercase().substringAfter("://").substringBefore('/').substringBefore('?').substringAfterLast('@').substringBefore(':')
+        return ' ' !in host && SITES.containsMatchIn(host)
+    }
+
+    /** Is this control a browser's address bar, standing on such a site? */
+    fun onBlockedSite(codeName: String, text: String): Boolean = codeName in ADDRESS_BARS && blockedSite(text)
+
+    private val PUBLISH = Regex("""\b(upload|publish|post|share|go live|premiere)\b|अपलोड|पोस्ट|शेयर|प्रकाशित""", RegexOption.IGNORE_CASE)
+
+    /** For the question before a video or post goes out: who the screen says will see it. '' when it doesn't say, or nothing is published. */
+    fun audience(label: String, codeName: String, screen: String): String {
+        if (!PUBLISH.containsMatchIn("$label ${words(codeName)}")) return ""
+        val shown = Regex("""\b(public|unlisted|private|everyone)\b|सार्वजनिक""", RegexOption.IGNORE_CASE).findAll(screen).map { it.value.lowercase() }.toSet()
+        return when {
+            shown.isEmpty() -> ""
+            shown.all { it == "private" } -> " This screen says Private: only you will see it."
+            shown.all { it == "unlisted" } -> " This screen says Unlisted: anyone with the link can see it."
+            else -> " This screen says Public: everyone may see it."
+        }
+    }
+
     private val CARD = Regex("""\b\d(?:[ -]?\d){12,18}\b""")
     private val SECRET = Regex("""\b(otp|code|pin|passcode|password|cvv|verification)\b|कोड|ओटीपी""", RegexOption.IGNORE_CASE)
 
-    /** What the AI may see of a text: no card numbers, no one-time codes. */
+    /** What the AI may see of a text: no card numbers, one-time codes, PAN, UPI IDs or Aadhaar numbers. */
     fun redact(text: String): String {
-        val t = text.replace(CARD, "[hidden]")
+        val t = IndianIds.hide(text).replace(CARD, "[hidden]")
         return if (SECRET.containsMatchIn(t)) t.replace(Regex("""\d(?:[ -]?\d){2,9}"""), "[hidden]") else t
     }
 
-    fun typable(text: String): Boolean = !CARD.containsMatchIn(text)
+    fun typable(text: String): Boolean = !CARD.containsMatchIn(text) && !IndianIds.holdsAadhaar(text)
 
     /** A box for a code, PIN or password, by its words or its code name. */
     fun secretField(label: String, codeName: String): Boolean = SECRET.containsMatchIn("$label ${words(codeName)}")

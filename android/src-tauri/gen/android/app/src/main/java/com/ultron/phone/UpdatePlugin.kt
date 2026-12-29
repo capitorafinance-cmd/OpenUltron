@@ -55,6 +55,7 @@ class UpdatePlugin(private val activity: Activity) : Plugin(activity) {
             put("version", mine.versionName)
             put("abis", JSArray().apply { Build.SUPPORTED_ABIS.forEach { put(it) } })
             put("ready", waiting?.versionName ?: "")
+            put("repo", BuildConfig.RELEASES)
         })
     }
 
@@ -162,10 +163,11 @@ class UpdatePlugin(private val activity: Activity) : Plugin(activity) {
 
 object UpdateRules {
     const val MAX = 300_000_000L
-    private val FROM = Regex("https://github\\.com/codeWithNitish01/OpenUltron/releases/download/android-v[0-9A-Za-z.-]+/[0-9A-Za-z.-]+\\.apk")
+    // The repository this app was built from: a build of your own fork updates from your fork.
+    private fun from(repo: String) = Regex("https://github\\.com/${Regex.escape(repo)}/releases/download/android-v[0-9A-Za-z.-]+/[0-9A-Za-z.-]+\\.apk")
 
-    fun ours(url: String) = FROM.matches(url)
+    fun ours(url: String, repo: String = BuildConfig.RELEASES) = from(repo).matches(url)
 
     /** Only this project's own Android releases, and only with the fingerprint GitHub gives for the file. */
-    fun allowed(url: String, sha256: String) = ours(url) && Regex("[0-9a-f]{64}").matches(sha256)
+    fun allowed(url: String, sha256: String, repo: String = BuildConfig.RELEASES) = ours(url, repo) && Regex("[0-9a-f]{64}").matches(sha256)
 }

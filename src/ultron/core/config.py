@@ -1445,6 +1445,9 @@ class SecurityConfig:
         default_factory=lambda: str(get_config_dir() / "audit.db")
     )
     enforce_tool_confirmation: bool = True
+    # shell_exec, code_interpreter and repl run with your own rights and no real
+    # sandbox. Off unless you turn it on; the Docker versions need no opt-in.
+    allow_local_code: bool = False
     merkle_audit: bool = True
     signing_key_path: str = ""
     ssrf_protection: bool = True
@@ -2214,7 +2217,7 @@ default_model = "{model}"
 default_agent = "simple"
 
 [tools]
-enabled = ["code_interpreter", "web_search", "file_read", "shell_exec"]
+enabled = ["web_search", "file_read"]
 """
 
 
@@ -2479,7 +2482,7 @@ default_agent = "simple"
 
 [security]
 enabled = true
-mode = "warn"
+mode = "redact"
 scan_input = true
 scan_output = true
 secret_scanner = true

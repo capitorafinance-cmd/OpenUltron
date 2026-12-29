@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextvars
 import logging
 import re as _re
@@ -21,6 +22,7 @@ from ultron.agents.tool_resolver import (
 from ultron.agents.tool_resolver import (
     ensure_registries_populated as _ensure_registries_populated,
 )
+from ultron.security.approvals import confirm_with_user
 from ultron.server.model_capabilities import is_embed_only_model
 
 try:
@@ -996,7 +998,6 @@ async def _stream_managed_agent(
 
             async def generate_deep_research():
                 """Run DeepResearchAgent in thread, stream progress + result."""
-                import asyncio
                 import queue
                 import time as _dr_time
 
@@ -1031,7 +1032,7 @@ async def _stream_managed_agent(
                     max_turns=int(config.get("max_turns", 8)),
                     temperature=float(config.get("temperature", 0.3)),
                     interactive=True,
-                    confirm_callback=lambda _prompt: True,
+                    confirm_callback=confirm_with_user(agent_id),
                 )
                 if resolved_toolkit.mcp_clients:
                     dr_agent._mcp_clients = resolved_toolkit.mcp_clients
@@ -1320,7 +1321,7 @@ async def _stream_managed_agent(
         tools=resolved_toolkit.instances,
         bus=bus,
         interactive=True,
-        confirm_callback=lambda _prompt: True,
+        confirm_callback=confirm_with_user(agent_id),
         capability_policy=getattr(app_state, "capability_policy", None),
         rate_limiter=getattr(app_state, "rate_limiter", None),
         agent_id=agent_id,
@@ -1523,12 +1524,15 @@ async def _stream_managed_agent(
 
                     try:
                         if tool_name in resolved_by_name:
-                            result = stream_tool_executor.execute(
+                            # Off the event loop: the tool may wait for your yes, and
+                            # the click that gives it arrives on this same loop.
+                            result = await asyncio.to_thread(
+                                stream_tool_executor.execute,
                                 MsgToolCall(
                                     id=tc["id"],
                                     name=tool_name,
                                     arguments=tool_args,
-                                )
+                                ),
                             )
                             tool_result_content = result.content
                             tool_succeeded = bool(result.success)
@@ -1891,7 +1895,7 @@ def create_agent_manager_router(
                                     ),
                                     agent_id=agent_id,
                                     interactive=True,
-                                    confirm_callback=lambda _prompt: True,
+                                    confirm_callback=confirm_with_user(agent_id),
                                 )
 
                                 def handler(text: str) -> str:
@@ -1974,7 +1978,7 @@ def create_agent_manager_router(
                                     ),
                                     agent_id=agent_id,
                                     interactive=True,
-                                    confirm_callback=lambda _prompt: True,
+                                    confirm_callback=confirm_with_user(agent_id),
                                 )
                         bus = getattr(request.app.state, "bus", None)
                         if bus is None:

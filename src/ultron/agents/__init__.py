@@ -30,6 +30,11 @@ except ImportError:
     pass
 
 try:
+    import ultron.agents.swarm  # noqa: F401
+except ImportError:
+    pass
+
+try:
     import ultron.agents.native_react  # noqa: F401
 except ImportError:
     pass

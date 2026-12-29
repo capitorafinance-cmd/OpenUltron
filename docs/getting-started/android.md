@@ -8,7 +8,7 @@ Everything you need to run Ultron on your phone. You don't need a PC, and there 
 
 **Phone settings:** [Samsung, Xiaomi, OnePlus and others](#settings-for-your-phone-brand) · [Permissions](#permissions-ultron-asks-for)
 
-**Use it:** [Commands](#what-you-can-say) · [Camera](#use-the-camera) · [Routines](#make-a-routine) · [Teach a task](#teach-ultron-a-task) · [Voice and look](#change-the-voice-and-look)
+**Use it:** [Commands](#what-you-can-say) · [Videos](#make-and-post-a-video) · [In other apps](#let-it-work-in-your-apps) · [Focus](#focus-timer) · [The team](#ask-the-team) · [Emergency stop](#emergency-stop) · [Camera](#use-the-camera) · [Routines](#make-a-routine) · [Teach a task](#teach-ultron-a-task) · [Voice and look](#change-the-voice-and-look)
 
 **Help:** [Privacy](#what-leaves-your-phone) · [Update](#update-or-remove-ultron) · [Fix a problem](#fix-a-problem)
 
@@ -31,6 +31,8 @@ Ultron for Android is a test version and isn't in the Play Store yet.
 
 Download Ultron only from that page.
 
+Want your own build, with your own name and icon? GitHub makes it for you, without a PC: [Build your own Android app](../development/rebranding.md).
+
 **Samsung blocks the install?** Newer Galaxy phones have a protection called Auto Blocker. Open **Settings > Security and privacy > Auto Blocker**, switch it off, install Ultron, then switch it on again.
 
 ### Permissions Ultron asks for
@@ -40,6 +42,7 @@ Download Ultron only from that page.
 | Install unknown apps (for your browser) | Installing the file you downloaded | Once, in step 1 |
 | Microphone | Talking to Ultron | The first time you tap the orb |
 | Camera | Asking about what you see, and scanning your PC's code | The first time you open the camera |
+| Videos | Finding your last video when you say "edit my last video". Picking one yourself needs no permission | The first time you say it |
 | Accessibility: **Ultron Pilot** | Reading the screen and tapping in other apps | Only if you want Pilot |
 
 To change them later, open your phone's **Settings > Apps > Ultron > Permissions**.
@@ -148,7 +151,7 @@ Some OnePlus phones with OxygenOS 15 don't show "Allow restricted settings" at a
 
 ### Good to know about Pilot
 
-- Pilot asks before it sends, buys, deletes or installs something.
+- Pilot asks before it sends, uploads, buys, deletes or installs something, and says who will see an upload.
 - It never types passwords and stays out of banking and payment apps.
 - **STOP** ends it at once. It also switches itself off after 5 quiet minutes and when the phone locks.
 - It can tap the wrong thing, so watch it work.
@@ -188,7 +191,54 @@ With an AI, you can also ask:
 | Remember something | "Remember that I park on level 3" |
 | Get it back, or delete it | "Where did I park?", "Forget where I park" |
 
+They work in Hinglish and Hindi too: "torch jalao", "volume kam karo", "subah 7 baje ka alarm lagao", "10 minute ka timer lagao", "WhatsApp kholo", "गाना रोक दो".
+
 When your PC is linked, it gets the commands. Add "on my phone" to do them on the phone.
+
+## Let it work in your apps
+
+Once you have started [Pilot](#4-switch-on-pilot) one time, name the app and the job. Nothing has to be connected first: any app on your phone will do.
+
+- "Send Asha 'I'm on my way' on WhatsApp"
+- "Zomato kholo aur paneer pizza dhoondo"
+- "Instagram par meri last post dikhao"
+
+Pilot reads the screen and taps like you do, so it is slower than you and can go wrong in an app with an unusual layout. It asks for your yes before it sends or posts. It needs an AI key, and it stays out of banking, payment, wallet and password apps.
+
+## Make and post a video
+
+Say it, or open **Video studio** on the first screen.
+
+| Step | Say |
+|---|---|
+| 1. Take a video | "Edit my last video", or "Video chuno" to pick one |
+| 2. Cut it | "Pehle 5 second hatao", "Keep the first 30 seconds", "5 se 20 second tak kaato" |
+| 3. Change it | "Make it vertical", "Awaaz hata do", "Video par 'Chai ka raaz' likho" |
+| 4. Get the words | "Chai ke baare mein reel ka caption likho", "Write a YouTube title about chai" |
+| 5. Hand it over | "Ise YouTube par upload karo", "Share it on Instagram" |
+
+- The editing happens on your phone. The new video is in your gallery under **Movies/Ultron**, and the original stays as it was.
+- Ultron asks before it opens the other app. Your text is copied, so you can paste it there.
+- With Pilot on, it fills in the other app too: on YouTube as **Private**, unless you said "publicly". The last button always waits for your yes on Pilot's bar.
+- It cuts, reshapes, mutes and writes on a video. For effects, music and transitions, share it to CapCut, InShot or another editor.
+
+## Focus timer
+
+"Start focus mode" gives you 25 minutes of work and 5 of rest, again and again. "Focus for 50 minutes on editing" works too. "How much time is left" and "stop focus mode" do what they say.
+
+Your phone's clock app rings for the first round. After that, keep Ultron open: Android stops its timers in the background.
+
+## Ask the team
+
+"Ask the team to plan my YouTube channel" or "Team se pucho 2000 ke andar best mic kaunsa hai": a Researcher looks it up on the web, an Architect makes a plan, and a Reviewer corrects it. You hear the short version and read the whole one in **Chat**. It takes three AI calls, so it is slower than a normal question.
+
+## Emergency stop
+
+**STOP** at the top of the app stops everything: Pilot, taught tasks, commands, editing and sharing. It also stops the PC you linked. Saying "lockdown" or "sab band karo" does the same.
+
+You can add the **Ultron STOP** tile to your phone's quick settings: swipe down twice, tap the pencil and drag it in.
+
+Only you can release it: tap **Release** in the red bar and confirm. Nothing Ultron hears or reads can do that.
 
 ## Use the camera
 
@@ -223,13 +273,14 @@ Ultron never learns passwords, codes or card numbers.
 
 - **Voice, speed and language:** Settings > Voice and language. You can speak English, Hindi, Brazilian Portuguese, Spanish or Italian. In Spanish and Italian, "yes", "no", "remember", "forget" and "remind me" still have to be in English. Linked to your PC? Set the voice engine to **Phone voice**, because the PC's voices read them with an English accent.
 - **Short or detailed answers, and what Ultron calls you:** Settings > Conversation.
-- **Orb or humanoid, and the colour:** Settings > Look and theme. You can also say "Humanoid mode" or "Orb mode".
+- **Orb or humanoid, and the colour:** Settings > Look and theme. It starts in crimson and gold. You can also say "Humanoid mode" or "Orb mode".
 
 ## What leaves your phone
 
 - What you ask goes only to the AI you chose. With Gemma it stays on the phone.
 - Web searches go to DuckDuckGo or Wikipedia, news to Google News, and your city to Open-Meteo.
 - Pilot sends the words on your screen to your AI. Card numbers and one-time codes are hidden first.
+- Before anything goes to an AI in the cloud, Ultron hides API keys, card numbers, one-time codes, PINs, passwords, and PAN, Aadhaar and UPI numbers in it. It goes by their shape, so an unusual one can slip through: don't tell it secrets.
 - Speech is turned into text by your phone's own speech service.
 - Your keys are stored encrypted on the phone and go only to their own AI service.
 

@@ -14,7 +14,7 @@ key = "ollama"
 type = "native_react"
 max_turns = 10
 temperature = 0.3
-tools = ["file_read", "file_write", "code_interpreter", "think", "shell_exec"]
+tools = ["file_read", "file_write", "code_interpreter_docker", "think", "docker_shell_exec"]
 system_prompt = "You are a coding assistant. Help the user write, review, and debug code. Use the available tools to read files, write code, and execute commands as needed."
 
 [learning]

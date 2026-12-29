@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional
 from zoneinfo import ZoneInfo
 
 from ultron.scheduler.store import SchedulerStore
+from ultron.security import lockdown
 
 logger = logging.getLogger(__name__)
 
@@ -191,6 +192,9 @@ class TaskScheduler:
     def _poll_loop(self) -> None:
         """Poll for due tasks and execute them until stopped."""
         while not self._stop_event.is_set():
+            if lockdown.active():  # due tasks stay due and run after the release
+                self._stop_event.wait(timeout=self._poll_interval)
+                continue
             try:
                 now = _now_iso()
                 with self._lock:

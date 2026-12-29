@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import sys
 from dataclasses import dataclass
 from unittest.mock import MagicMock, patch
 
@@ -277,7 +278,14 @@ class TestAskAgentOption:
         agent_setup,
         tools_enabled,
         agent_tools,
+        monkeypatch,
     ):
+        asked = []
+        monkeypatch.setattr(
+            sys.modules["ultron.cli.ask"],
+            "confirm_on_terminal",
+            lambda p: asked.append(p) or True,
+        )
         agent_setup.config.tools.enabled = tools_enabled
         agent_setup.config.agent.tools = agent_tools
 
@@ -288,7 +296,14 @@ class TestAskAgentOption:
 
         assert result.exit_code == 0
         assert "executed!" in result.output
+        assert len(asked) == 1 and "dangerous" in asked[0]
         agent_setup.engine.generate.assert_not_called()
+
+    def test_without_a_terminal_a_tool_that_asks_is_not_run(self, runner, agent_setup):
+        agent_setup.config.tools.enabled = "dangerous"
+        result = runner.invoke(cli, ["ask", "--agent", "confirming_agent", "Hello"])
+        assert result.exit_code == 0
+        assert "executed!" not in result.output
 
 
 class TestAskSkillsAndTraces:

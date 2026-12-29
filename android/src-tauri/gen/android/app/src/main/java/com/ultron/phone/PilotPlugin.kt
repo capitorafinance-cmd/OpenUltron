@@ -1,6 +1,7 @@
 package com.ultron.phone
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -26,6 +27,7 @@ class RouteArgs {
 class FlyArgs {
     var request: String = ""
     var routes: Array<RouteArgs> = emptyArray()
+    var elsewhere: Boolean = false // a video was just shared: start in the app that takes it
 }
 
 @InvokeArg
@@ -58,7 +60,7 @@ class PilotPlugin(private val activity: Activity) : Plugin(activity) {
         val routes = args.routes.filter { val u = Uri.parse(it.url); u.scheme == "https" && u.authority in CLOUDS && u.path?.endsWith("/chat/completions") == true }
             .map { PilotRoute(it.url, it.key, JSONObject(it.body)) }
         if (routes.isEmpty() || args.request.isBlank()) return invoke.reject("no AI")
-        work.execute { invoke.resolve(JSObject().apply { put("said", service.fly(args.request, routes)) }) }
+        work.execute { invoke.resolve(JSObject().apply { put("said", service.fly(args.request, routes, args.elsewhere)) }) }
     }
 
     /** Watches you do a task once and keeps it under [LessonArgs.name]. No AI sees any of it. */
@@ -102,6 +104,37 @@ class PilotPlugin(private val activity: Activity) : Plugin(activity) {
     fun halt(invoke: Invoke) {
         PilotService.on?.halt("You stopped me.")
         invoke.resolve()
+    }
+
+    // -------------------------------------------------------------- lockdown
+    @Command
+    fun lockstate(invoke: Invoke) = invoke.resolve(JSObject().apply { put("locked", Lockdown.active(activity)) })
+
+    @Command
+    fun lock(invoke: Invoke) {
+        Lockdown.engage(activity)
+        invoke.resolve(JSObject().apply { put("locked", true) })
+    }
+
+    /** Android's own question, so neither a web page, the AI nor a voice can answer it. */
+    @Command
+    fun release(invoke: Invoke) {
+        activity.runOnUiThread {
+            val answer = { locked: Boolean -> invoke.resolve(JSObject().apply { put("locked", locked) }) }
+            if (!Lockdown.active(activity)) { answer(false); return@runOnUiThread }
+            try {
+                AlertDialog.Builder(activity)
+                    .setTitle(R.string.lock_release_title)
+                    .setMessage(R.string.lock_release_text)
+                    .setNegativeButton(R.string.lock_release_no) { d, _ -> d.cancel() }
+                    .setPositiveButton(R.string.lock_release_yes) { _, _ -> answer(!Lockdown.release(activity)) }
+                    .setOnCancelListener { answer(true) }
+                    .show()
+                    .window?.decorView?.filterTouchesWhenObscured = true // no other app may cover the question
+            } catch (_: Exception) {
+                invoke.reject("Android couldn't show the question. Open Ultron and try again.")
+            }
+        }
     }
 
     private companion object {

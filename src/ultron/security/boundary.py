@@ -91,7 +91,7 @@ class BoundaryGuard:
                     redacted = scanner.redact(redacted)
 
         if has_findings:
-            self._emit_alert(destination, content)
+            self._emit_alert(destination, self._preview(content))
             if self._mode == "block":
                 raise SecurityBlockError(
                     f"Secrets/PII detected in outbound content to {destination}"
@@ -120,7 +120,13 @@ class BoundaryGuard:
             return replace(tool_call, arguments=redacted_args)
         return tool_call
 
-    def _emit_alert(self, destination: str, content: str) -> None:
+    def _preview(self, content: str) -> str:
+        """The start of *content* with every finding hidden: alerts are logged."""
+        for scanner in self._scanners:
+            content = scanner.redact(content)
+        return content[:80]
+
+    def _emit_alert(self, destination: str, preview: str) -> None:
         if self._bus is None:
             return
         try:
@@ -132,7 +138,7 @@ class BoundaryGuard:
                     "source": "boundary_guard",
                     "destination": destination,
                     "mode": self._mode,
-                    "content_preview": content[:80],
+                    "content_preview": preview,
                 },
             )
         except Exception:

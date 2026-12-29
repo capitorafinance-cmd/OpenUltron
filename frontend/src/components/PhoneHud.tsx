@@ -1,10 +1,12 @@
 import { onBackButtonPress } from '@tauri-apps/api/app';
 import '@fontsource-variable/geist';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { ArrowUp, Camera, Crosshair, GraduationCap, MessageSquareText, Mic, Orbit, PersonStanding, Play, Settings2, Square, Trash2, X } from 'lucide-react';
+import { ArrowUp, Camera, Clapperboard, Crosshair, GraduationCap, MessageSquareText, Mic, OctagonX, Orbit, PersonStanding, Play, Settings2, Square, Timer, Trash2, X } from 'lucide-react';
 import { onNativePhone } from '../lib/phone';
 import { allowPilot } from '../lib/pilot';
 import { lessons, unlearn, type Lesson } from '../lib/teach';
+import { LockdownBar } from './Lockdown';
+import { Studio } from './Studio';
 
 /**
  * The phone's face: one living core, one line of large text, one glass dock in thumb
@@ -13,7 +15,9 @@ import { lessons, unlearn, type Lesson } from '../lib/teach';
  */
 type Phase = 'idle' | 'listening' | 'thinking' | 'speaking';
 type Line = { role: 'user' | 'ultron' | 'system'; text: string };
-export type Sheet = 'chat' | 'activity' | 'pc';
+export type Sheet = 'chat' | 'studio' | 'activity' | 'pc';
+/** Something Ultron does only after your yes, on the screen or by voice. */
+export type Question = { text: string; yes: string };
 
 const IDEAS = ['Plan my day', 'What’s in the news today?', 'Explain something new to me'];
 
@@ -86,6 +90,13 @@ export function PhoneHud(p: {
   onCore: () => void;
   onDraft: (s: string) => void;
   onAsk: (s: string) => void;
+  locked: boolean;
+  onLock: () => void; // the emergency stop
+  onShare: (app: string) => void;
+  question: Question | null;
+  onAnswer: (yes: boolean) => void;
+  focus: string; // the focus clock, '' when it isn't running
+  onFocus: () => void;
 }) {
   const { phase, log } = p;
   const native = onNativePhone(); // Pilot, lessons and the humanoid need the Android app
@@ -132,6 +143,9 @@ export function PhoneHud(p: {
             {p.look === 'orb' ? <PersonStanding size={22} /> : <Orbit size={22} />}
           </button>
         )}
+        <button className={`ph-stop ${p.locked ? 'on' : ''}`} onClick={p.onLock} disabled={p.locked} aria-label={p.locked ? 'Lockdown is on' : 'Emergency stop: Ultron stops everything'}>
+          <OctagonX size={20} aria-hidden /> {p.locked ? 'LOCKED' : 'STOP'}
+        </button>
         <button className="ph-ico" onClick={() => p.onSheet('chat')} aria-label="Chat and activity">
           <MessageSquareText size={22} />
         </button>
@@ -139,6 +153,8 @@ export function PhoneHud(p: {
           <Settings2 size={22} />
         </button>
       </header>
+
+      <LockdownBar />
 
       <button className="ph-core" onClick={p.onCore} aria-label={phase === 'idle' ? 'Start talking' : phase === 'listening' ? 'Stop listening' : 'Interrupt'}>
         <svg viewBox="0 0 400 400" aria-hidden>
@@ -148,7 +164,7 @@ export function PhoneHud(p: {
         {p.orb}
       </button>
 
-      {(head || note) && (
+      {(head || note) && !p.question && (
         <section className="ph-say" aria-live="polite">
           <p className="ph-state">{state}</p>
           {head && <p className={`ph-head ph-${size} ${waiting ? 'ph-wait' : ''}`}>{head}</p>}
@@ -156,8 +172,23 @@ export function PhoneHud(p: {
         </section>
       )}
 
-      {!talked && !p.vision && (
+      {p.question && (
+        <section className="ph-ask" role="alertdialog" aria-label="Ultron asks">
+          <p>{p.question.text}</p>
+          <div>
+            <button onClick={() => p.onAnswer(false)}>No</button>
+            <button className="yes" onClick={() => p.onAnswer(true)}>{p.question.yes}</button>
+          </div>
+        </section>
+      )}
+
+      {p.focus && !p.vision && (
+        <button className="ph-focus" onClick={p.onFocus} aria-label={`Focus, ${p.focus} left. Tap to stop`}><Timer size={16} aria-hidden /> {p.focus}</button>
+      )}
+
+      {!talked && !p.vision && !p.question && (
         <div className="ph-ideas">
+          {native && <button onClick={() => p.onSheet('studio')}><Clapperboard size={16} aria-hidden /> Video studio</button>}
           <button onClick={p.onVision}><Camera size={16} aria-hidden /> Ask about what you see</button>
           {native && <button onClick={p.onPilot}><Crosshair size={16} aria-hidden /> Pilot: I use your phone for you</button>}
           {native && <button onClick={() => (p.onDraft(TEACH), document.getElementById('ph-input')?.focus())}><GraduationCap size={16} aria-hidden /> Teach me a task</button>}
@@ -190,9 +221,9 @@ export function PhoneHud(p: {
           <section className="ph-sheet" role="dialog" aria-label="Chat and activity" onClick={(e) => e.stopPropagation()}>
             <header>
               <div className="ph-tabs" role="tablist">
-                {(['chat', 'activity', 'pc'] as const).map((t) => (
+                {(native ? (['chat', 'studio', 'activity', 'pc'] as const) : (['chat', 'activity', 'pc'] as const)).map((t) => (
                   <button key={t} role="tab" aria-selected={p.sheet === t} onClick={() => p.onSheet(t)}>
-                    {{ chat: 'Chat', activity: 'Activity', pc: 'My PC' }[t]}
+                    {{ chat: 'Chat', studio: 'Studio', activity: 'Activity', pc: 'My PC' }[t]}
                   </button>
                 ))}
               </div>
@@ -205,6 +236,7 @@ export function PhoneHud(p: {
                 ) : (
                   <p className="ph-empty">Your chats with Ultron show up here.</p>
                 ))}
+              {p.sheet === 'studio' && <Studio onShare={p.onShare} />}
               {p.sheet === 'activity' && p.activity}
               {p.sheet === 'pc' && p.pc}
             </div>
@@ -229,7 +261,7 @@ export function PilotAbout({ state, onRun }: { state: PilotCard; onRun: (task: s
     );
   return (
     <div className="ph-about">
-      <p>Pilot sends the words on your screen to the AI you chose. It asks before it sends, buys or deletes, never types passwords, and stays out of banking apps. Stop it with STOP.</p>
+      <p>Pilot sends the words on your screen to the AI you chose. It asks before it sends, uploads, buys or deletes, never types passwords, and stays out of banking apps. Stop it with STOP.</p>
       <Lessons onRun={onRun} />
     </div>
   );
@@ -244,8 +276,8 @@ export function PilotButton({ state, onStart }: { state: PilotCard; onStart: () 
 }
 
 const CSS = `
-.jv-phone{--text:#fff3f0;--muted:#cdaea9;--glass:rgba(34,12,12,.62);--edge:rgba(255,255,255,.13);--warm:#ff9a5a;--spring:cubic-bezier(.2,.9,.25,1.15);
-  background:#050102;font-family:"Geist Variable",Roboto,system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
+.jv-phone{--text:#fff3f0;--muted:#cdaea9;--glass:rgba(34,12,12,.62);--edge:rgba(255,255,255,.13);--warm:#f5b942;--spring:cubic-bezier(.2,.9,.25,1.15);
+  background:radial-gradient(120vw 70vh at 50% -10%,#2a0709 0,#0c0203 55%,#050102 100%);font-family:"Geist Variable",Roboto,system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
 .jv-phone .jv-splash .jv-brand{font:300 30px/1 "Geist Variable",sans-serif;letter-spacing:.34em;margin-right:-.34em}
 .jv-phone .jv-splash .jv-sub{font-family:"Geist Variable",sans-serif}
 .jv-phone button:active{opacity:.65}
@@ -262,12 +294,20 @@ const CSS = `
 .jv-thinking .ph-aura::before,.jv-thinking .ph-aura::after{animation-duration:2.4s}
 @keyframes ph-drift{from{transform:translate3d(-7%,4%,0) scale(1)}to{transform:translate3d(9%,-7%,0) scale(1.12)}}
 .jv-look-humanoid .ph-aura{opacity:.35}
-.ph-top{display:flex;align-items:center;gap:8px;padding:8px 12px 8px 22px}
+.ph-top{z-index:6;display:flex;align-items:center;gap:8px;padding:8px 12px 8px 22px}
 .ph-id{flex:1;min-width:0}
 .ph-id b{display:block;font-weight:500;font-size:15px;letter-spacing:.26em}
 .ph-id span{display:flex;align-items:center;gap:7px;margin-top:3px;font-size:13px;color:var(--muted)}
 .ph-id span::before{content:"";width:7px;height:7px;border-radius:50%;border:1.5px solid var(--muted)}
 .ph-id span.on::before{border-color:#4be08a;background:#4be08a}
+.ph-id b{background:linear-gradient(92deg,#ffe2a0,var(--warm) 45%,color-mix(in srgb,var(--acc) 70%,var(--warm)));-webkit-background-clip:text;background-clip:text;color:transparent}
+.ph-stop{flex:none;display:inline-flex;align-items:center;gap:6px;height:48px;padding:0 13px;border:1.5px solid var(--warm);border-radius:24px;background:#9b0f17;color:#fff;font:700 14px "Geist Variable",sans-serif;letter-spacing:.04em}
+.ph-stop.on{background:#3a0709;color:var(--warm);opacity:1}
+.ph-ask{flex:none;margin:0 14px 12px;padding:16px 18px;border-radius:24px;background:#1d0b0b;box-shadow:inset 0 0 0 1px var(--warm)}
+.ph-ask p{margin:0 0 14px;font-size:16px;line-height:1.45;overflow-wrap:anywhere}.ph-ask div{display:flex;gap:8px}
+.ph-ask button{flex:1;min-height:48px;border:1px solid var(--edge);border-radius:24px;background:none;color:var(--text);font:600 15px "Geist Variable",sans-serif}
+.ph-ask .yes{border:0;background:var(--warm);color:#260a02}
+.ph-focus{flex:none;align-self:center;display:inline-flex;align-items:center;gap:8px;height:48px;margin-bottom:12px;padding:0 18px;border:1px solid var(--warm);border-radius:24px;background:var(--glass);color:var(--warm);font:500 16px "Geist Variable",sans-serif;font-variant-numeric:tabular-nums}
 .ph-ico{flex:none;display:grid;place-items:center;width:48px;height:48px;padding:0;border:0;border-radius:50%;background:none;color:var(--text);transition:background .2s,opacity .12s}
 .ph-ico.on{background:var(--text);color:#1a0505}
 .ph-dot{position:relative}.ph-dot::after{content:"";position:absolute;top:10px;right:10px;width:9px;height:9px;border-radius:50%;background:color-mix(in srgb,var(--acc) 60%,var(--warm));box-shadow:0 0 0 2px #050102}
@@ -312,10 +352,10 @@ const CSS = `
 @keyframes ph-rise{from{transform:translateY(100%)}}
 .ph-sheet>header{display:flex;align-items:center;justify-content:space-between;padding:14px 12px 10px 16px}
 .ph-tabs{display:flex;padding:4px;border-radius:28px;background:rgba(255,255,255,.07)}
-.ph-tabs button{min-height:48px;padding:0 17px;border:0;border-radius:24px;background:none;color:var(--muted);font:500 15px "Geist Variable",sans-serif;transition:background .25s,color .25s}
+.ph-tabs button{min-height:48px;padding:0 13px;border:0;border-radius:24px;background:none;color:var(--muted);font:500 15px "Geist Variable",sans-serif;transition:background .25s,color .25s}
 .ph-tabs button[aria-selected=true],.ph-tabs button[aria-pressed=true]{background:var(--text);color:#1a0505}
 .ph-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:10px;padding:8px 18px max(env(safe-area-inset-bottom),24px)}
-.ph-msg{flex:none;margin:0;max-width:86%;font-size:16px;line-height:1.5;overflow-wrap:anywhere}
+.ph-msg{flex:none;white-space:pre-line;margin:0;max-width:86%;font-size:16px;line-height:1.5;overflow-wrap:anywhere}
 .ph-msg.ph-user{align-self:flex-end;padding:11px 16px;border-radius:22px 22px 6px 22px;background:color-mix(in srgb,var(--acc) 34%,#1c0808)}
 .ph-msg.ph-ultron{align-self:flex-start;padding:4px 0}
 .ph-msg.ph-system{align-self:center;text-align:center;font-size:14px;color:var(--muted)}
@@ -333,7 +373,8 @@ const CSS = `
 .ph-body .jv-meters{grid-template-columns:1fr;gap:18px}
 .ph-body dl{display:grid;grid-template-columns:auto 1fr;gap:12px;margin:10px 0 0;font-size:15px}
 .ph-body dt{color:var(--muted)}.ph-body dd{margin:0;text-align:right;overflow-wrap:anywhere}
-.ph-seeing .ph-core,.ph-seeing .ph-aura,.ph-seeing .ph-top{display:none}
+.ph-seeing .ph-core,.ph-seeing .ph-aura,.ph-seeing .ph-top>:not(.ph-stop){display:none}
+.ph-seeing .ph-top{position:absolute;top:max(env(safe-area-inset-top),36px);left:12px;padding:8px 0}
 .ph-seeing{pointer-events:none;justify-content:flex-end}.ph-seeing>*{pointer-events:auto}
 .ph-seeing .ph-say{margin:0 14px 78px;padding:16px 20px;border-radius:26px;background:rgba(14,4,4,.78);text-align:left;align-items:flex-start}
 .ph-seeing .ph-head{max-width:none;font-size:18px;line-height:1.42;font-weight:400;letter-spacing:0;max-height:30dvh;text-wrap:pretty}

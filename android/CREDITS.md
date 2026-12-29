@@ -29,3 +29,6 @@ SOFTWARE.
 
 The instant commands (`CommandPlugin.kt`, `frontend/src/lib/commands.ts`) are adapted from
 [Vikas Kashyap](https://github.com/vikas-kashyap97)'s Ultron phone app, contributed in #83.
+
+The video studio (`CreatorPlugin.kt`) uses [AndroidX Media3](https://github.com/androidx/media) by The Android Open
+Source Project, under the Apache License 2.0.

@@ -34,3 +34,6 @@ export function replyIn(said: string, lang: string): string {
   if (words.some((w) => /[^\p{Script=Latin}\p{M}\u0900-\u097f]/u.test(w))) return ' Answer in the language of the user’s last message.';
   return ' The user just spoke English: answer this in English only, whatever language was used earlier.';
 }
+
+/** Was this said in Hindi or Hinglish? For the sentences Ultron says without an AI. */
+export const saidInHindi = (said: string, lang = 'en-IN'): boolean => lang === 'hi-IN' || replyIn(said, 'en-IN').includes('Hindi');

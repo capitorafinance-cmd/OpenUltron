@@ -7,9 +7,10 @@ import { Channel, invoke } from '@tauri-apps/api/core';
 type Asset = { name: string; size: number; digest?: string | null; browser_download_url: string };
 export type Release = { tag_name: string; body?: string | null; draft?: boolean; assets: Asset[] };
 export type Update = { version: string; url: string; sha256: string; mb: number; news: string[] };
-type Phone = { version: string; abis: string[]; ready: string };
+type Phone = { version: string; abis: string[]; ready: string; repo?: string }; // repo: owner/name the app was built from
 
-const RELEASES = 'https://api.github.com/repos/codeWithNitish01/OpenUltron/releases?per_page=30';
+// Your own build looks at your own releases: Android wouldn't install one signed with another key anyway.
+const releases = (repo = 'codeWithNitish01/OpenUltron') => `https://api.github.com/repos/${repo}/releases?per_page=30`;
 const CHIP: Record<string, string> = { 'arm64-v8a': 'arm64', x86_64: 'x86_64' };
 const HOUR = 3600_000;
 
@@ -51,9 +52,9 @@ export const phoneApp = (): Promise<Phone> => invoke<Phone>('plugin:ultronupdate
 
 /** Asks GitHub. It sees your internet address and nothing else about you. */
 export async function findUpdate(phone: Phone): Promise<Update | null> {
-  const r = await fetch(RELEASES, { signal: AbortSignal.timeout(15_000), headers: { Accept: 'application/vnd.github+json' } });
-  if (!r.ok) throw new Error(`GitHub ${r.status}`);
-  const u = pick((await r.json()) as Release[], phone);
+  const r = await fetch(releases(phone.repo), { signal: AbortSignal.timeout(15_000), headers: { Accept: 'application/vnd.github+json' } });
+  if (!r.ok && !(phone.repo && r.status === 404)) throw new Error(`GitHub ${r.status}`);
+  const u = r.ok ? pick((await r.json()) as Release[], phone) : null; // 404: a private repository
   localStorage.setItem('ultron.update.checked', String(Date.now()));
   localStorage.setItem('ultron.update.found', JSON.stringify(u));
   return u;

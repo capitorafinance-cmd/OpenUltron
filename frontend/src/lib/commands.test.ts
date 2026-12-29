@@ -34,10 +34,32 @@ it.each([
   ['call +91 98765 43210', { action: 'call', text: '+919876543210' }],
   ['play Lonely by Akon', { action: 'playthis', text: 'Lonely by Akon' }],
   ['play a song called Kesariya on YouTube', { action: 'playthis', text: 'Kesariya' }],
+  ['torch jalao', { action: 'torch', number: 1 }],
+  ['torch band karo', { action: 'torch', number: 0 }],
+  ['टॉर्च जला दो', { action: 'torch', number: 1 }],
+  ['awaaz kam karo', { action: 'quieter' }],
+  ['volume badha do', { action: 'louder' }],
+  ['volume 30 karo', { action: 'volume', number: 30 }],
+  ['gaana rok do', { action: 'pause' }],
+  ['agla gaana chalao', { action: 'next' }],
+  ['gaana chalao', { action: 'play' }],
+  ['Kesariya gaana chalao', { action: 'playthis', text: 'Kesariya' }],
+  ['battery kitni hai', { action: 'battery' }],
+  ['10 minute ka timer lagao', { action: 'timer', number: 600 }],
+  ['दस मिनट का टाइमर लगाओ', { action: 'timer', number: 600 }],
+  ['subah 7 baje ka alarm lagao', { action: 'alarm', hour: 7, minute: 0, text: '' }],
+  ['kal subah 6:30 baje jagana', { action: 'alarm', hour: 6, minute: 30, text: 'Wake up' }],
+  ['सुबह ७ बजे का अलार्म लगाओ', { action: 'alarm', hour: 7, minute: 0, text: '' }],
+  ['shaam 5 baje alarm laga do', { action: 'alarm', hour: 17, minute: 0, text: '' }],
+  ['wifi settings kholo', { action: 'settings', text: 'wifi' }],
+  ['YouTube kholo', { action: 'open', text: 'YouTube' }],
+  ['WhatsApp khol do', { action: 'open', text: 'WhatsApp' }],
+  ['इंस्टाग्राम खोलो', { action: 'open', text: 'इंस्टाग्राम' }],
+  ['Instagram open karo', { action: 'open', text: 'Instagram' }],
 ])('%s', (text, want) => expect(said(text)).toEqual(want));
 
 it.each([
-  'open whatsapp and message Ravi, then call him back in the evening', 'turn on the lights', 'call me boss', 'call it a day', 'call Mom', 'set an alarm', 'remind me about the meeting', 'remind me to be kind',
+  'gaane ke bare me batao', 'awaaz kahan se aa rahi hai', 'YouTube kholo aur gaana chalao', 'open whatsapp and message Ravi, then call him back in the evening', 'turn on the lights', 'call me boss', 'call it a day', 'call Mom', 'set an alarm', 'remind me about the meeting', 'remind me to be kind',
   'set an alarm for 25', 'what is the time', 'how does a battery work', 'play a game with me', 'play chess', 'play', 'volume 400', 'set a timer for 0 seconds', '',
 ])('leaves "%s" to the AI', (text) => expect(said(text)).toBeNull());
 

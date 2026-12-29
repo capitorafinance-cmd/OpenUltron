@@ -29,6 +29,7 @@ from urllib.parse import quote_plus, urlparse
 import psutil
 
 from ultron.core.utils import open_path
+from ultron.security import app_guard
 
 _MAC = sys.platform == "darwin"
 _LINUX = sys.platform.startswith("linux")
@@ -456,6 +457,7 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
     """Run a tool. Returns a result, or {"confirm": text, "action": ..., "args": ...}."""
     if name == "open_app":
         target = str(args.get("name", "")).strip()
+        app_guard.check_name(target)
         # "the Edge browser", "Calculator app" -> "edge", "calculator"
         key = re.sub(
             r"^(the|my)\s+|\s+(browser|app|application|program)$", "", target.lower()
@@ -510,6 +512,7 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         host = (urlparse(url).hostname or "").lower()
         if urlparse(url).scheme not in ("http", "https") or not host:
             return "That isn't a web address I can open."
+        app_guard.check_url(url)
         base = host.removeprefix("www.")
         # The site in a tab already (any browser window): switch to it, no new tab.
         # Only for the bare site: "github.com/x/y" may be another page of it.
@@ -610,6 +613,7 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
 def execute(action: str, args: dict[str, Any]) -> str:
     """Run a user-approved action prepared by run()."""
     if action == "open_url":
+        app_guard.check_url(args["url"])
         webbrowser.open(args["url"])
         return f"Opened {urlparse(args['url']).hostname}."
 

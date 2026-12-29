@@ -193,9 +193,15 @@ class ApprovalStore:
         permission_key: str,
         tier: str,
         ttl_hours: int = 24,
+        ttl_seconds: Optional[float] = None,
     ) -> PendingAction:
         """Create and persist a new pending action."""
         now = datetime.now(timezone.utc)
+        ttl = (
+            timedelta(hours=ttl_hours)
+            if ttl_seconds is None
+            else timedelta(seconds=ttl_seconds)
+        )
         action = PendingAction(
             id=uuid.uuid4().hex[:12],
             action_type=action_type,
@@ -205,7 +211,7 @@ class ApprovalStore:
             tier=tier,
             status=STATUS_PENDING,
             created_at=now.isoformat(),
-            expires_at=(now + timedelta(hours=ttl_hours)).isoformat(),
+            expires_at=(now + ttl).isoformat(),
         )
         self._conn.execute(
             """
@@ -282,6 +288,57 @@ class ApprovalStore:
                 (status, now, action_id),
             )
         self._conn.commit()
+
+    def move(self, action_id: str, old: str, new: str) -> bool:
+        """Change *old* to *new* in one step; False when it was not *old* any more."""
+        now = datetime.now(timezone.utc).isoformat()
+        cur = self._conn.execute(
+            "UPDATE pending_actions SET status = ?, decision_at = ? "
+            "WHERE id = ? AND status = ?",
+            (new, now, action_id, old),
+        )
+        self._conn.commit()
+        return cur.rowcount == 1
+
+    def decide(self, action_id: str, approved: bool) -> bool:
+        """Record the user's answer, only while the question is still open.
+
+        Checked and written in one statement: a denied, expired or already used
+        action can never be turned into an approved one.
+        """
+        now = datetime.now(timezone.utc).isoformat()
+        cur = self._conn.execute(
+            "UPDATE pending_actions SET status = ?, decision_at = ? "
+            "WHERE id = ? AND status = ? AND expires_at > ?",
+            (
+                STATUS_APPROVED if approved else STATUS_DENIED,
+                now,
+                action_id,
+                STATUS_PENDING,
+                now,
+            ),
+        )
+        self._conn.commit()
+        return cur.rowcount == 1
+
+    def expire(self, action_id: str) -> None:
+        """The one who asked stopped waiting."""
+        self._conn.execute(
+            "UPDATE pending_actions SET status = ? WHERE id = ? AND status IN (?, ?)",
+            (STATUS_EXPIRED, action_id, STATUS_PENDING, STATUS_APPROVED),
+        )
+        self._conn.commit()
+
+    def revoke_all(self) -> int:
+        """Lockdown: deny everything asked or approved but not done yet."""
+        now = datetime.now(timezone.utc).isoformat()
+        cur = self._conn.execute(
+            "UPDATE pending_actions SET status = ?, decision_at = ? "
+            "WHERE status IN (?, ?)",
+            (STATUS_DENIED, now, STATUS_PENDING, STATUS_APPROVED),
+        )
+        self._conn.commit()
+        return cur.rowcount
 
     def expire_stale(self) -> int:
         """Mark past-TTL pending actions as expired. Returns count."""

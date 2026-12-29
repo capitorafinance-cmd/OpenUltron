@@ -7,6 +7,7 @@ import re
 from typing import Dict, Tuple
 
 from ultron import _rust_bridge
+from ultron.security import indian_ids
 from ultron.security._stubs import BaseScanner
 from ultron.security.types import ScanFinding, ScanResult, ThreatLevel
 
@@ -242,6 +243,34 @@ class PIIScanner(_RegexScanner):
             "IPv4 address",
         ),
     }
+
+    # The Rust scanner has none of these, so they run in Python on every install.
+    INDIAN: Dict[str, Tuple[ThreatLevel, str]] = {
+        "in_pan": (ThreatLevel.CRITICAL, "Indian PAN"),
+        "upi_id": (ThreatLevel.HIGH, "UPI ID"),
+        "aadhaar": (ThreatLevel.CRITICAL, "Aadhaar-format number"),
+        "one_time_code": (ThreatLevel.CRITICAL, "One-time code or PIN"),
+    }
+
+    def scan(self, text: str) -> ScanResult:
+        result = super().scan(text)
+        for kind, start, end in indian_ids.merged(text):
+            threat, description = self.INDIAN[kind]
+            result.findings.append(
+                ScanFinding(
+                    pattern_name=kind,
+                    matched_text=text[start:end],
+                    threat_level=threat,
+                    start=start,
+                    end=end,
+                    description=description,
+                )
+            )
+        return result
+
+    def redact(self, text: str) -> str:
+        # First, so the US phone pattern cannot take a bite out of an Aadhaar number.
+        return super().redact(indian_ids.scrub(text))
 
 
 __all__ = ["PIIScanner", "SecretScanner"]

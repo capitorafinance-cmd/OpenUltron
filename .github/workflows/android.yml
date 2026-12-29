@@ -1,0 +1,207 @@
+name: Android APK
+
+# Builds an installable ARM64 .apk of the phone app. Actions > Android APK > Run workflow, also from a phone's
+# browser. The file is under Artifacts at the bottom of the finished run, and on the Releases page if you tick it.
+# Your own name, id, icon and signing key: docs/development/rebranding.md.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version, like 1.0.12. Empty: the one in tauri.conf.json'
+        type: string
+        default: ''
+      app_name:
+        description: 'Name under the icon. Empty: Ultron'
+        type: string
+        default: ''
+      app_id:
+        description: 'Package id, like com.yourname.assistant. Empty: com.ultron.phone'
+        type: string
+        default: ''
+      release:
+        description: 'Also publish it under Releases (needs a signing secret)'
+        type: boolean
+        default: false
+  pull_request:
+    branches: [main]
+    paths:
+      - 'android/**'
+      - 'scripts/android_signing_key.py'
+      - '.github/workflows/android.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    env:
+      # Text from the form reaches the scripts as variables only, never as part of a command.
+      ULTRON_APP_NAME: ${{ inputs.app_name }}
+      ULTRON_APP_ID: ${{ inputs.app_id }}
+      ULTRON_REPO: ${{ github.repository }} # whose releases the app takes its updates from
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Version
+        id: version
+        env:
+          WANTED: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          version="${WANTED:-$(jq -r .version android/src-tauri/tauri.conf.json)}"
+          if [[ ! "$version" =~ ^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$ ]]; then
+            echo "::error::The version has to look like 1.0.12"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+      - name: Use the reviewed npm toolchain
+        run: npm install --global npm@11.19.0
+      - name: Install the app's packages
+        working-directory: frontend
+        run: npm ci
+      - name: Test the app
+        working-directory: frontend
+        run: npm test
+      - name: Build the app's pages
+        working-directory: frontend
+        run: npm run build:tauri
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Android NDK
+        run: |
+          set -euo pipefail
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          # `yes` ends with SIGPIPE once every licence is answered.
+          (yes || true) | "$sdk" --licenses > /dev/null
+          "$sdk" --install "ndk;27.2.12479018" > /dev/null
+          echo "NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: android/src-tauri
+
+      - name: Your icon
+        if: hashFiles('android/src-tauri/icons/my-icon.png') != ''
+        working-directory: android
+        run: ../frontend/node_modules/.bin/tauri icon src-tauri/icons/my-icon.png
+
+      - name: Signing key
+        id: key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ULTRON_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ULTRON_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ULTRON_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ULTRON_KEY_PASSWORD }}
+          ULTRON_SIGNING_PASSPHRASE: ${{ secrets.ULTRON_SIGNING_PASSPHRASE }}
+          RELEASE: ${{ inputs.release }}
+        run: |
+          set -euo pipefail
+          umask 077
+          store="$RUNNER_TEMP/signing.p12"
+          if [[ -n "$KEYSTORE_BASE64" ]]; then
+            base64 --decode <<< "$KEYSTORE_BASE64" > "$store"
+            alias="${KEY_ALIAS:?ULTRON_KEY_ALIAS is missing}"
+            password="${KEYSTORE_PASSWORD:?ULTRON_KEYSTORE_PASSWORD is missing}"
+            keypass="$KEY_PASSWORD"
+          else
+            alias=ultron
+            password="$(openssl rand -hex 24)" # for this run's file only
+            keypass=''
+            if [[ -z "$ULTRON_SIGNING_PASSPHRASE" ]]; then
+              if [[ "$RELEASE" == true ]]; then
+                echo "::error::A release needs the secret ULTRON_SIGNING_PASSPHRASE, or no phone could update to the next one. See docs/development/rebranding.md"
+                exit 1
+              fi
+              echo "::warning::No signing secret, so this build has a key of its own. To put a later build over it, uninstall this one first. See docs/development/rebranding.md"
+              ULTRON_SIGNING_PASSPHRASE="$(openssl rand -hex 32)"
+              export ULTRON_SIGNING_PASSPHRASE
+            fi
+            echo "::add-mask::$password"
+            python3 -m venv "$RUNNER_TEMP/venv"
+            "$RUNNER_TEMP/venv/bin/pip" install --quiet 'cryptography>=44,<52'
+            ULTRON_KEYSTORE_PASSWORD="$password" "$RUNNER_TEMP/venv/bin/python" scripts/android_signing_key.py "$store"
+          fi
+          {
+            echo "store=$store"
+            echo "alias=$alias"
+            echo "password=$password"
+            echo "keypass=$keypass"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Build the APK
+        working-directory: android
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          ULTRON_KEYSTORE: ${{ steps.key.outputs.store }}
+          ULTRON_KEYSTORE_PASSWORD: ${{ steps.key.outputs.password }}
+          ULTRON_KEY_ALIAS: ${{ steps.key.outputs.alias }}
+          ULTRON_KEY_PASSWORD: ${{ steps.key.outputs.keypass }}
+        run: |
+          set -euo pipefail
+          ../frontend/node_modules/.bin/tauri android build --apk --target aarch64 --config "{\"version\":\"$VERSION\"}"
+          apk="$(find src-tauri/gen/android/app/build/outputs/apk -name '*release*.apk' ! -name '*unsigned*' | head -1)"
+          if [[ -z "$apk" ]]; then
+            echo "::error::No signed .apk came out of the build"
+            exit 1
+          fi
+          tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          "$tools/apksigner" verify --print-certs "$apk" | grep 'SHA-256'
+          mkdir -p "$RUNNER_TEMP/out"
+          cp "$apk" "$RUNNER_TEMP/out/Ultron-android-v$VERSION-arm64.apk"
+          (cd "$RUNNER_TEMP/out" && sha256sum ./*.apk | tee -a "$GITHUB_STEP_SUMMARY")
+
+      - name: Remove the signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/signing.p12"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Ultron-android-arm64
+          path: ${{ runner.temp }}/out/*.apk
+          if-no-files-found: error
+
+  release:
+    if: inputs.release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: Ultron-android-arm64
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: android-v${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "::error::$TAG is already published. Run it again with a higher version."
+            exit 1
+          fi
+          # Not "latest": that one belongs to the PC app.
+          gh release create "$TAG" ./*.apk --target "$GITHUB_SHA" --latest=false \
+            --title "Android ${TAG#android-v}" --notes "The ARM64 build of the phone app. Open the .apk on your phone to install it."

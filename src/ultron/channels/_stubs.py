@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import functools
+import logging
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Callable, Dict, List, Optional
+
+logger = logging.getLogger(__name__)
 
 
 class ChannelStatus(str, Enum):
@@ -42,6 +46,24 @@ class BaseChannel(ABC):
     """
 
     channel_id: str
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        """Put Lockdown in front of every adapter's ``send``, future ones included."""
+        super().__init_subclass__(**kwargs)
+        send = cls.__dict__.get("send")
+        if not callable(send) or getattr(send, "__isabstractmethod__", False):
+            return
+
+        @functools.wraps(send)
+        def guarded(self: Any, *args: Any, **kw: Any) -> bool:
+            from ultron.security import lockdown
+
+            if lockdown.active():
+                logger.warning("Lockdown is on: %s sent nothing", cls.__name__)
+                return False
+            return send(self, *args, **kw)
+
+        cls.send = guarded  # type: ignore[method-assign]
 
     @abstractmethod
     def connect(self) -> None:

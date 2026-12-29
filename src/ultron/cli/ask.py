@@ -13,6 +13,7 @@ from rich.console import Console
 from rich.table import Table
 
 from ultron.cli._banner import print_banner
+from ultron.cli._confirm import confirm_on_terminal
 from ultron.cli._tool_names import resolve_tool_names
 from ultron.cli.hints import hint_no_engine
 from ultron.core.config import UltronConfig, load_config
@@ -442,7 +443,7 @@ def _run_agent(
                 capability_policy=capability_policy,
                 agent_id=getattr(agent_cls, "agent_id", agent_name),
                 interactive=True,
-                confirm_callback=lambda prompt: True,
+                confirm_callback=confirm_on_terminal,
             )
             skill_manager = SkillManager(
                 bus,
@@ -480,7 +481,7 @@ def _run_agent(
         agent_kwargs["tools"] = tools
         agent_kwargs["max_turns"] = config.agent.max_turns
         agent_kwargs["interactive"] = True
-        agent_kwargs["confirm_callback"] = lambda prompt: True
+        agent_kwargs["confirm_callback"] = confirm_on_terminal
         agent_kwargs["agent_id"] = agent_name
         if capability_policy is not None:
             agent_kwargs["capability_policy"] = capability_policy

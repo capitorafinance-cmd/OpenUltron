@@ -33,7 +33,7 @@ max_turns = 10
 
 [tools]
 enabled = [
-    "code_interpreter",
+    "code_interpreter_docker",
     "file_read",
     "web_search",
     "think",

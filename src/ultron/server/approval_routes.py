@@ -5,9 +5,8 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict, Optional
 
+from ultron.security import lockdown
 from ultron.tools.approval_store import (
-    STATUS_APPROVED,
-    STATUS_DENIED,
     ApprovalStore,
     PendingAction,
 )
@@ -54,26 +53,40 @@ async def list_pending_approvals() -> Dict[str, Any]:
     return {"actions": [_serialize(a) for a in actions], "count": len(actions)}
 
 
+def _decide(action_id: str, approved: bool) -> None:
+    store = _get_store()
+    if store.get_action(action_id) is None:
+        raise HTTPException(status_code=404, detail="Action not found")
+    if not store.decide(action_id, approved):
+        store.expire_stale()
+        now = store.get_action(action_id)
+        raise HTTPException(
+            status_code=409,
+            detail=f"This was already {now.status if now else 'removed'}.",
+        )
+
+
 @router.post("/v1/approvals/{action_id}/approve")
 async def approve_action(action_id: str) -> Dict[str, Any]:
-    store = _get_store()
-    action = store.get_action(action_id)
-    if action is None:
-        raise HTTPException(status_code=404, detail="Action not found")
-    store.update_status(action_id, STATUS_APPROVED)
+    if lockdown.active():
+        raise HTTPException(status_code=423, detail=lockdown.SAID)
+    _decide(action_id, True)
     logger.info("Action %s approved via UI", action_id)
     return {"status": "approved", "id": action_id}
 
 
 @router.post("/v1/approvals/{action_id}/deny")
 async def deny_action(action_id: str) -> Dict[str, Any]:
-    store = _get_store()
-    action = store.get_action(action_id)
-    if action is None:
-        raise HTTPException(status_code=404, detail="Action not found")
-    store.update_status(action_id, STATUS_DENIED)
+    _decide(action_id, False)
     logger.info("Action %s denied via UI", action_id)
     return {"status": "denied", "id": action_id}
+
+
+def _revoke_on_lockdown() -> None:
+    _get_store().revoke_all()
+
+
+lockdown.on_engage(_revoke_on_lockdown)
 
 
 __all__ = ["router"]

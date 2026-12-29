@@ -15,7 +15,7 @@ key = "ollama"
 type = "native_react"
 max_turns = 20
 temperature = 0.2
-tools = ["shell_exec", "file_read", "file_write", "think"]
+tools = ["docker_shell_exec", "file_read", "file_write", "think"]
 system_prompt = """You are an expert at terminal and shell operations. You solve tasks by reasoning step-by-step and executing shell commands.
 
 When given a task:
