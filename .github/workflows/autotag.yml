@@ -11,6 +11,7 @@ permissions:
 
 jobs:
   tag:
+    if: github.repository == 'codeWithNitish01/OpenUltron' # a fork has no PyPI or desktop releases
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
