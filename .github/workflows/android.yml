@@ -171,6 +171,11 @@ jobs:
           cp "$apk" "$RUNNER_TEMP/out/Ultron-android-v$VERSION-arm64.apk"
           (cd "$RUNNER_TEMP/out" && sha256sum ./*.apk | tee -a "$GITHUB_STEP_SUMMARY")
 
+      # After the build: Tauri writes Gradle files that the tests need as well.
+      - name: Test the phone's rules
+        working-directory: android/src-tauri/gen/android
+        run: ./gradlew :app:testUniversalDebugUnitTest -x rustBuildUniversalDebug
+
       - name: Remove the signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/signing.p12"
